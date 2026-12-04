@@ -26,6 +26,7 @@ interface Detail {
     amountCents: number | null;
     issuerName: string | null;
     issuerKind: string | null;
+    issuerIban: string | null;
     authorityEmailRead: string | null;
     fineNumber: string | null;
     location: string | null;
@@ -63,6 +64,8 @@ interface Detail {
   }[];
   nomination: {
     authority: { name: string; email: string | null; confirmedAt: string | null } | null;
+    /** The force as its letter names it ("Stadtpolizei Kloten"). */
+    policeName: string | null;
     emailsOnLetter: string[];
     namedAt: string | null;
     namedTo: string | null;
@@ -144,6 +147,8 @@ export function FineDetail({
   const [draft, setDraft] = useState("");
   /** The address the driver is named to; null until the office touches it. */
   const [nominateTo, setNominateTo] = useState<string | null>(null);
+  /** The police's address the office found elsewhere; null until typed. */
+  const [authorityDraft, setAuthorityDraft] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     const response = await fetch(`/api/admin/fines/${fineId}/`);
@@ -166,6 +171,7 @@ export function FineDetail({
       await load();
       onChanged();
     }
+    return ok;
   }
 
   if (failed) return <p className="text-sm text-[var(--admin-crit)]">{L.errors.generic}</p>;
@@ -189,6 +195,13 @@ export function FineDetail({
     confirmed ??
     "";
   const to = nominateTo ?? suggested;
+  // Asked for on top, whatever else the fine still lacks: without it no
+  // letter from this force can ever go out on its own (04.12.2026).
+  const needsAuthorityEmail =
+    open && fine.issuerKind === "POLICE" && !confirmed && (!!fine.issuerIban || !!nomination.authority);
+  const authorityEmail = authorityDraft ?? fine.authorityEmailRead ?? nomination.emailsOnLetter[0] ?? "";
+  const accountName = nomination.authority?.name ?? fine.issuerName;
+  const forceName = nomination.policeName ?? accountName;
 
   return (
     <div className="space-y-4">
@@ -212,6 +225,41 @@ export function FineDetail({
           {fine.reminderLevel > 0 && <span className="text-[var(--admin-faint)]"> · {F.reminder} {fine.reminderLevel}</span>}
         </span>
       </header>
+
+      {needsAuthorityEmail && (
+        <section className="space-y-2 rounded-xl border-2 border-[var(--admin-attn)] bg-[var(--admin-attn-soft)] p-4">
+          <h3 className="text-sm font-semibold text-[var(--admin-attn)]">
+            {F.authorityNeeded}
+            {forceName && <span className="font-normal"> · {forceName}</span>}
+          </h3>
+          <p className="text-sm text-[var(--admin-ink)]">{F.authorityNeededHint}</p>
+          <form
+            className="flex flex-wrap items-end gap-2"
+            onSubmit={async (e) => {
+              e.preventDefault();
+              const email = authorityEmail.trim();
+              if (!(await act({ action: "authorityEmail", email }))) return;
+              setAuthorityDraft(null);
+              setNominateTo(null);
+            }}
+          >
+            <label className="flex min-w-[16rem] flex-1 flex-col gap-1 text-xs text-[var(--admin-muted)]">
+              {F.authorityEmail}
+              <input
+                type="email"
+                required
+                value={authorityEmail}
+                placeholder="bussen@…"
+                onChange={(e) => setAuthorityDraft(e.target.value)}
+                className="h-9 rounded-md border border-[var(--admin-rule-strong)] bg-[var(--admin-surface)] px-2 text-sm text-[var(--admin-ink)]"
+              />
+            </label>
+            <button type="submit" disabled={busy || !authorityEmail.trim()} className={primary}>
+              {F.save}
+            </button>
+          </form>
+        </section>
+      )}
 
       <div className="grid gap-4 lg:grid-cols-2">
         <section className="overflow-hidden rounded-xl border border-[var(--admin-rule)] bg-[var(--admin-surface)]">
@@ -363,7 +411,12 @@ export function FineDetail({
               <dl className="grid grid-cols-[7rem_1fr] gap-x-2 gap-y-1 text-sm">
                 <dt className="text-[var(--admin-faint)]">{F.nominationAuthority}</dt>
                 <dd className="min-w-0 break-words">
-                  {nomination.authority?.name ?? fine.issuerName ?? "—"}
+                  {forceName ?? "—"}
+                  {nomination.policeName && accountName && accountName !== nomination.policeName && (
+                    <span className="block text-xs text-[var(--admin-faint)]">
+                      {F.authorityAccount}: {accountName}
+                    </span>
+                  )}
                   <span className="block text-xs text-[var(--admin-faint)]">
                     {confirmed ? `${F.nominationConfirmed}: ${confirmed}` : F.nominationUnconfirmed}
                   </span>

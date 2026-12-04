@@ -294,3 +294,43 @@ export async function deliverFine(
   if (reason === "notice") return deliverNewFine(deps, fineId);
   await notifyRenter(deps, fineId, reason);
 }
+
+/**
+ * The office's address for the authority behind this fine, saved and
+ * confirmed without naming anybody: the letter showed none, and the office
+ * found it on the police's website or by phone (04.12.2026). The authority
+ * is made here when no nomination has made it yet. False when the letter has
+ * no account to tell the authority by.
+ */
+export async function saveAuthorityEmail(
+  client: PrismaClient,
+  fineId: string,
+  email: string,
+  by: Actor,
+  now: Date
+): Promise<boolean> {
+  const fine = await client.fine.findUniqueOrThrow({
+    where: { id: fineId },
+    select: { id: true, organisationId: true, issuerIban: true, issuerName: true, authorityId: true },
+  });
+  const address = email.trim().toLowerCase();
+  const confirmed = { email: address, confirmedAt: now, confirmedById: by.id };
+  if (fine.authorityId) {
+    await client.fineAuthority.update({ where: { id: fine.authorityId }, data: confirmed });
+    return true;
+  }
+  if (!fine.issuerIban) return false;
+  const authority = await client.fineAuthority.upsert({
+    where: { organisationId_iban: { organisationId: fine.organisationId, iban: fine.issuerIban } },
+    create: {
+      organisationId: fine.organisationId,
+      iban: fine.issuerIban,
+      name: fine.issuerName ?? fine.issuerIban,
+      ...confirmed,
+    },
+    update: confirmed,
+    select: { id: true },
+  });
+  await client.fine.update({ where: { id: fine.id }, data: { authorityId: authority.id } });
+  return true;
+}

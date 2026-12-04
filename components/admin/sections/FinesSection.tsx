@@ -2,8 +2,9 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { ArrowDown, ArrowUp, ArrowUpDown, RotateCw, Trash2 } from "lucide-react";
+import { ArrowDown, ArrowUp, ArrowUpDown, Mail, RotateCw, Trash2 } from "lucide-react";
 import { useAdmin } from "@/components/admin/shell/AdminContext";
+import { FineAuthorities } from "@/components/admin/parts/FineAuthorities";
 import { FineDetail } from "@/components/admin/parts/FineDetail";
 import { FineUpload } from "@/components/admin/parts/FineUpload";
 import { Panel } from "@/components/admin/parts/Panel";
@@ -135,6 +136,7 @@ export function FinesSection() {
 
   const tab = (["review", "open", "named", "paid", "all"].includes(params.get("tab") ?? "") ? params.get("tab") : "all") as Tab;
   const fineId = params.get("fine");
+  const showAuthorities = params.get("view") === "authorities";
 
   const [listing, setListing] = useState<Listing | null>(null);
   const [sort, setSort] = useState<Sort>(DEFAULT_SORT);
@@ -167,6 +169,10 @@ export function FinesSection() {
   const label = (prefix: string, key: string | null) =>
     key ? ((F as Record<string, string>)[`${prefix}${key}`] ?? key) : "";
 
+  if (showAuthorities) {
+    return <FineAuthorities onBack={() => go({ fine: null })} />;
+  }
+
   if (fineId) {
     return (
       <FineDetail
@@ -191,7 +197,20 @@ export function FinesSection() {
   return (
     <div className="space-y-4">
       <header>
-        <h1 className="text-xl font-semibold tracking-tight">{F.heading}</h1>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h1 className="text-xl font-semibold tracking-tight">{F.heading}</h1>
+          <a
+            href={`/admin/fines/?tab=${tab}&view=authorities`}
+            onClick={(e) => {
+              e.preventDefault();
+              router.push(`/admin/fines/?tab=${tab}&view=authorities`);
+            }}
+            className="inline-flex h-8 items-center gap-1.5 rounded-md border border-[var(--admin-rule-strong)] px-3 text-sm hover:bg-[var(--admin-sunk)]"
+          >
+            <Mail className="h-3.5 w-3.5" aria-hidden="true" />
+            {F.authorities}
+          </a>
+        </div>
         <p className="mt-1 text-sm text-[var(--admin-muted)]">{F.intro}</p>
         {listing && listing.stats.last30 > 0 && (
           <p className="mt-1 text-xs text-[var(--admin-faint)]">

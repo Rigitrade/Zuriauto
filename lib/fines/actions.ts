@@ -15,7 +15,7 @@ import { isPlaceholderEmail } from "@/lib/rental/placeholder";
 import { recordEvent, type Actor } from "./events";
 import { handlingFeeCents } from "./fee";
 import { fineThanksMail } from "./mail";
-import { nominateDriver } from "./nominate";
+import { nominateDriver, saveAuthorityEmail } from "./nominate";
 import { isEmailAddress } from "./nomination";
 import { inCompanyName, notifyRenter, sendFineOnce, type NotifyDeps } from "./notify";
 import { momentOf, responsibleAt } from "./possession";
@@ -28,6 +28,8 @@ export const fineActionSchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("send") }),
   /** Name the driver to `email`, which becomes the authority's confirmed one. */
   z.object({ action: z.literal("nominate"), email: z.string().trim().min(3).max(200) }),
+  /** Save and confirm the authority's address without naming anybody yet. */
+  z.object({ action: z.literal("authorityEmail"), email: z.string().trim().min(3).max(200) }),
   z.object({
     action: z.literal("correct"),
     field: z.enum(["violationAt", "carId", "amountCents", "fineNumber", "dueDate"]),
@@ -266,6 +268,10 @@ export async function applyFineAction(
       if (outcome === "held") return CONFLICT;
       break;
     }
+    case "authorityEmail":
+      if (!isEmailAddress(action.email)) return BAD;
+      if (!(await saveAuthorityEmail(client, fineId, action.email, actor, now))) return CONFLICT;
+      break;
     case "correct":
       if (!open) return CONFLICT;
       result = await correct(client, fineId, fine.organisationId, action.field, action.value);

@@ -10,6 +10,7 @@ import { driverNominationMail } from "./mail";
 import { driverIsComplete, emailsOnLetter } from "./nomination";
 import { legacyDriversNear } from "./legacy";
 import { papersFor } from "./papers";
+import { policeNameFrom } from "./policeName";
 import { loadIntervals } from "./repo/possessionLoad";
 
 export type FineTab = "review" | "open" | "named" | "paid" | "all";
@@ -194,6 +195,10 @@ export async function fineDetail(client: PrismaClient, fineId: string) {
   const company = await loadCompanyIdentity(client, fine.organisationId);
   const nomination = {
     authority: fine.authority,
+    // The force as its letter names it; the authority's own name is the
+    // account the QR bill pays, often the town's cashier.
+    policeName:
+      fine.documents.map((document) => policeNameFrom(document.ocrText)).find((name) => name !== null) ?? null,
     emailsOnLetter: [
       ...new Set(
         fine.documents.flatMap((document) => emailsOnLetter(document.ocrText ?? "", ownMailDomains(company)))
