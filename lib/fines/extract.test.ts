@@ -8,6 +8,7 @@ import {
   PARKPRO_PRIVATE,
   POLICE_TI_MULTA,
   POLICE_VD_RAPPEL,
+  STADTPOLIZEI_KLOTEN_BUSSENZETTEL,
   STADTPOLIZEI_ZH_FAINT_SLIP,
 } from "./__fixtures__/texts";
 
@@ -273,5 +274,52 @@ describe("extractFields — a printed account", () => {
   it("leaves the QR slip's account as it is", () => {
     const x = extractFields(letter("CH79 3000 0001 8000 2231 7"), KAPO_QR, "de");
     expect(x.issuerIban).toMatchObject({ value: "CH2430000001800000803", status: "CONFIRMED", source: "qr" });
+  });
+});
+
+describe("extractFields — Stadtpolizei Kloten, a Bussenzettel (the real OCR)", () => {
+  const KLOTEN_QR = parseQrBill(
+    [
+      "SPC", "0200", "1", "CH7630000001800011119", "S", "Stadtkasse Kloten",
+      "Kirchgasse", "7", "8302", "Kloten", "CH", "", "", "", "", "", "", "",
+      "40.00", "CHF", "S", "Rigitrade AG", "Tannenstrasse", "16", "8424",
+      "Embrach", "CH", "QRR", "000000000000000000002994594", "Reg. Nr 223280", "EPD",
+    ].join("\n")
+  ) as QrBill;
+  const x = extractFields(STADTPOLIZEI_KLOTEN_BUSSENZETTEL, KLOTEN_QR, "de");
+
+  it("reads the Bussenzettel Nr. as the fine's number", () => {
+    expect(x.fineNumber).toMatchObject({ value: "299459", status: "READ", source: "ocr" });
+  });
+
+  it("trusts the moment the sentence gives, though it wraps over two lines", () => {
+    expect(x.violationDate).toMatchObject({ value: "2026-09-19", status: "READ" });
+    expect(x.violationTime).toMatchObject({ value: "16:00", status: "READ" });
+  });
+
+  it("takes the plate that follows \"Fahrzeug\"", () => {
+    expect(x.plateText).toMatchObject({ value: "ZH 615132", status: "READ" });
+  });
+
+  it("reads the offence after \"Ziffer/n:\", without its amount", () => {
+    expect(x.offenceCode).toMatchObject({ value: "203.3", status: "READ" });
+    expect(x.offenceText).toMatchObject({ value: "Nichtingangsetzen der Parkuhr" });
+  });
+
+  it("dates the letter from a line that is only a date", () => {
+    expect(x.letterDate).toMatchObject({ value: "2026-10-19", status: "READ" });
+  });
+
+  it("is a police notice from the account on the slip", () => {
+    expect(x.kind).toBe("NOTICE");
+    expect(x.issuerKind).toBe("POLICE");
+    expect(x.issuerIban).toMatchObject({ value: "CH7630000001800011119", status: "CONFIRMED" });
+    expect(x.amountCents).toMatchObject({ value: 4000, status: "CONFIRMED" });
+    expect(x.location).toMatchObject({ value: "8302 Kloten, Schluefweg", status: "READ" });
+  });
+
+  it("does not take \"Fahrzeug\" for a plate label without a plate after it", () => {
+    const y = extractFields(["Ihr Fahrzeug am 19.09.2026 um 16:00", "Kontrollschild ZH 615132"].join("\n"), null, "de");
+    expect(y.plateText).toMatchObject({ value: "ZH 615132" });
   });
 });

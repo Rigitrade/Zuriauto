@@ -150,3 +150,59 @@ Tl dn Th val-Ls —Rigitrade AG
 Währung Betrag Währung Betrag
 Chr 180.00 CHF 80.00
 Annahmesielle`;
+
+
+/**
+ * Stadtpolizei Kloten, "Übertretungsanzeige Bussenzettel Nr. 299459" of
+ * 19.10.2026: a scan whose QR slip decodes. Labels its number "Bussenzettel
+ * Nr.", wraps the moment over two lines, puts a colon after "Ziffer/n" and
+ * dates the letter with digits only. The real OCR of the office upload of
+ * 04.12.2026.
+ */
+export const STADTPOLIZEI_KLOTEN_BUSSENZETTEL = `Stadtpolizei
+nn . Busse online bezahlen:
+Stadtpolizei Kloten » Lindenstrasse 31 + 8302 Kloten a
+Rigitrade AG [=] [=]
+Tannenstrasse 16 P}
+8424 Embrach " -
+=] .x
+bussen.kloten.ch
+VISA ®
+19.10.2026
+Übertretungsanzeige Bussenzettel Nr. 299459
+Sehr geehrte Dame, sehr geehrter Herr
+Die Stadtpolizei Kloten stellte fest, dass mit dem Fahrzeug ZH 615132 (Personenwagen), am 19.09.2026 um
+16:00 Uhr folgende Übertretung gemäss Bussenliste OBV begangen wurde:
+Ziffer/n: 203.3. Nichtingangsetzen der Parkuhr CHF 40.00
+Übertretungsort: 8302 Kloten, Schluefweg
+Bussenbetrag: CHF 40.00
+Der/die Fahrzeuglenker/in, bzw. der/die verantwortliche Fahrzeughalter/in erhielt eine QR-Übertretungsanzeige zur Onlinebezahlung.
+Entweder wurde die Busse nicht innert 30 Tagen bezahlt oder es wurde ein Einzahlungsschein angefordert. Um die Angelegenheit im
+Ordnungsbussenverfahren erledigen zu können, räumen wir Ihnen eine Zahlungsfrist von 30 Tagen ein. Wir bitten Sie, für die
+Überweisung den nachfolgenden Einzahlungsschein zu verwenden.
+Gemäss Art. 7 des Ordnungsbussengesetzes (OBG) wird die Busse dem/der Fahrzeughalter/in auferlegt, wenn nicht bekannt
+ist, wer die Übertretung begangen hat. Somit wird nach Ablauf der Frist das kostenpflichtige, ordentliche Strafverfahren gegen
+den oder die verantwortliche/n Fahrzeughalter/in eingeleitet.
+Sollte sich die Bussenzahlung mit diesem Schreiben gekreuzt haben, kann die Angelegenheit als erledigt betrachtet werden.
+Freundliche Grüsse
+Stadtpolizei Kloten bitte wenden
+SS or der Em Zah abzutreTTEN Auetactrer avant te veETSETTEINTt 7 Da state DTM Yet VETSaNTENTOTANTS72707 7 W7W WE Wu een nenne
+Empfangsschein Zahlteil Konto / Zahlbar an
+CH76 3000 0001 8000 1111 9
+Konto / Zahlbar an Stadtkasse Kloten
+CH76 3000 0001 8000 1111 9 Zn DER M ® m Kirchgasse 7
+Stadtkasse Kloten =] TE =] 8302 Kloten
+Kirchgasse 7 | de H Aa Ü
+8302 Kloten Dan} = FA hr Referenz
+Referenz 7 Sa SA 00 00000 00000 00000 00029 94594
+00 00000 00000 00000 00029 94594 MC ig Er A
+“0 2 da zz Zahlbar durch
+Zahlbar durch FT Rigitrade AG
+Rigitrade AG El I mn Js Tannenstrasse 16
+Tannenstrasse 16 a a 8424 Embrach
+8424 Embrach DC EA, da a Kol | |
+— a va  " O- Zusätzliche Information
+=] E45 Ir Reg. Nr. 223280
+Währung Betrag Währung Betrag
+CHF 40.00 CHF 40.00
+Annahmestelle`;
