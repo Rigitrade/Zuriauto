@@ -24,8 +24,13 @@ const ci = (source: string) =>
   new RegExp(source.replaceAll(String.raw`\b`, UNICODE_BOUNDARY), "iu");
 
 export const LABELS = {
+  /**
+   * "Fahrzeug" counts only when a canton's plate follows it at once: the
+   * Stadtpolizei Kloten writes "mit dem Fahrzeug ZH 615132 (Personenwagen)"
+   * and prints no plate label at all (letter of 19.10.2026).
+   */
   plate: ci(
-    String.raw`\b(?:Kontrollschild(?:-Nr\.?)?|Fahrzeugkennzeichen|Kennzeichen|Plaque de contr[oô]le|Plaque|Numero di targa|Targa)\b`
+    String.raw`\b(?:Kontrollschild(?:-Nr\.?)?|Fahrzeugkennzeichen|Kennzeichen|Plaque de contr[oô]le|Plaque|Numero di targa|Targa|Fahrzeug(?=\s+(?:AG|AI|AR|BE|BL|BS|FR|GE|GL|GR|JU|LU|NE|NW|OW|SG|SH|SO|SZ|TG|TI|UR|VD|VS|ZG|ZH|FL)\s?\d))\b`
   ),
   /** Requires the slash or "und/et/e": a bare "Datum:" is the letter's date. */
   moment: ci(
@@ -35,9 +40,10 @@ export const LABELS = {
     String.raw`\b(?:[ÜU]bertretungsort|Tatort|[ÖO]rtlichkeit|Lieu de l'infraction|Lieu|Luogo dell'infrazione|Luogo)\b`
   ),
   /** "Verzeigungs-Nr." heads the Stadtpolizei Zürich's letters, and its slip
-   *  repeats the number as "V-Nr." (scan of 13.11.2026). */
+   *  repeats the number as "V-Nr." (scan of 13.11.2026). The Stadtpolizei
+   *  Kloten heads its letter "Bussenzettel Nr." (letter of 19.10.2026). */
   fineNumber: ci(
-    String.raw`(?:\bOB-?Nr\.?|\bBussen-?Nr\.?|\bReferenz-?Nr\.?|\bVerf[üu]gungs-?Nr\.?|\bVerzeigungs-?Nr\.?|\bV-Nr\.?|N°\s*OB\b|N°\s*d'amende|\bNo\.?\s*OB\b|\bN\.\s*MD\b|\bN\.\s*multa\b)`
+    String.raw`(?:\bOB-?Nr\.?|\bBussenzettel\s*-?\s*Nr\.?|\bBussen-?Nr\.?|\bReferenz-?Nr\.?|\bVerf[üu]gungs-?Nr\.?|\bVerzeigungs-?Nr\.?|\bV-Nr\.?|N°\s*OB\b|N°\s*d'amende|\bNo\.?\s*OB\b|\bN\.\s*MD\b|\bN\.\s*multa\b)`
   ),
   /**
    * With the plural the forms print: "Ziffer/n", "chiffre(s)", "cifra/e".

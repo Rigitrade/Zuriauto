@@ -213,6 +213,22 @@ function momentFrom(text: string, lines: string[]): {
     }
   }
 
+  // The same sentence wrapped over two lines: "… am 19.09.2026 um" /
+  // "16:00 Uhr …" (Stadtpolizei Kloten, 19.10.2026). Its words are the
+  // label, so it is as trusted as the one-line form.
+  const wrapped = MOMENT_SENTENCE.exec(text);
+  if (wrapped) {
+    const date = parseNumericDate(wrapped[1]);
+    const time = parseTime(wrapped[2]);
+    if (date) {
+      const snippet = snippetOf(wrapped[0].replace(/\s+/g, " "));
+      return {
+        date: field(date, "READ", "ocr", snippet),
+        time: time ? field(time, "READ", "ocr", snippet) : missing(),
+      };
+    }
+  }
+
   // No label and no sentence: the only date-and-time pair on the page, if
   // there is exactly one, as a guess.
   const pairs = [
@@ -237,7 +253,8 @@ function placeFrom(lines: string[]): Field<string> {
   return found && value ? field(value, "READ", "ocr", snippetOf(found.line)) : missing();
 }
 
-const TRAILING_AMOUNT = /\s+\d+[.,]\d{2}\s*$/;
+/** "… der Parkuhr 40.00", and with its currency, "… der Parkuhr CHF 40.00". */
+const TRAILING_AMOUNT = /\s+(?:(?:CHF|Fr\.)\s*)?\d+[.,]\d{2}\s*$/;
 
 /** A line that starts something else rather than continuing a description. */
 function isLabelledLine(line: string): boolean {
@@ -285,7 +302,9 @@ function offenceFrom(lines: string[]): { code: Field<string>; text: Field<string
     const label = LABELS.offence.exec(line);
     if (!label) continue;
     const rest = line.slice(label.index + label[0].length);
-    const match = /^\s*(\d{3})(?:\.(\d{1,2}))?(?:\.?([a-z]))?\b\s*(.*)$/.exec(rest);
+    // "Ziffer/n: 203.3. Nichtingangsetzen der Parkuhr" (Stadtpolizei Kloten):
+    // a colon before the code, a full stop after it.
+    const match = /^[\s:]*(\d{3})(?:\.(\d{1,2}))?(?:\.?([a-z]))?\b\.?\s*(.*)$/.exec(rest);
     if (!match) continue;
     const code = [match[1], match[2], match[3]].filter(Boolean).join(".");
     const description = wrappedDescription(lines, index, match[4]);
@@ -321,9 +340,21 @@ function dateUnder(lines: string[], label: RegExp): Field<string> {
   return missing();
 }
 
+/**
+ * A line that is a date and nothing else, or a place and a date: "19.10.2026",
+ * "Kloten, 19.10.2026". The Stadtpolizei Kloten dates its letter so, with no
+ * month written out.
+ */
+const DATE_LINE = /^\s*(?:\p{L}[\p{L} .-]*,\s*)?(\d{1,2}\.\d{1,2}\.\d{4})\s*$/u;
+
 function letterDateFrom(lines: string[]): Field<string> {
   for (const line of lines) {
     const date = parseWrittenDate(line);
+    if (date) return field(date, "READ", "ocr", snippetOf(line));
+  }
+  for (const line of lines) {
+    const match = DATE_LINE.exec(line);
+    const date = match ? parseNumericDate(match[1]) : null;
     if (date) return field(date, "READ", "ocr", snippetOf(line));
   }
   return missing();
