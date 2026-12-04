@@ -39,7 +39,9 @@ export async function listFines(
   const statuses = TAB_STATUSES[tab];
   const fines = await client.fine.findMany({
     where: statuses ? { organisationId, status: { in: statuses } } : { organisationId },
-    orderBy: [{ violationAt: "desc" }, { createdAt: "desc" }],
+    // Newest upload first: the letter just dropped in is the one the office
+    // is looking for (04.12.2026). The page can sort by any column.
+    orderBy: [{ createdAt: "desc" }],
     take: 500,
     select: {
       id: true,
@@ -69,6 +71,8 @@ export async function listFines(
     tab === "review" || tab === "all"
       ? await client.fineDocument.findMany({
           where: {
+            // The company's own letters only (multi-company phase A).
+            organisationId,
             OR: [
               { status: { in: ["UPLOADED", "PROCESSING", "FAILED"] } },
               { status: "PROCESSED", fineId: null },

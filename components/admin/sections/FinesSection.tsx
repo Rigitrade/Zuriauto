@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { RotateCw, Trash2 } from "lucide-react";
+import { ArrowDown, ArrowUp, ArrowUpDown, RotateCw, Trash2 } from "lucide-react";
 import { useAdmin } from "@/components/admin/shell/AdminContext";
 import { FineDetail } from "@/components/admin/parts/FineDetail";
 import { FineUpload } from "@/components/admin/parts/FineUpload";
@@ -34,8 +34,57 @@ interface Row {
   dueDate: string | null;
   plate: string | null;
   renterName: string | null;
+  /** When the letter was uploaded and the fine made. */
+  createdAt: string;
   /** From the office's list from before the system. */
   legacy?: boolean;
+}
+
+/**
+ * The columns the list sorts by. Upload time, newest first, unless the
+ * office picks another: a letter just dropped in was hidden among older
+ * offences when the list sorted by offence date (04.12.2026).
+ */
+type SortKey = "uploaded" | "date" | "car" | "renter" | "amount" | "status" | "due";
+type Sort = { key: SortKey; dir: "asc" | "desc" };
+const DEFAULT_SORT: Sort = { key: "uploaded", dir: "desc" };
+
+function sortValue(row: Row, key: SortKey, statusText: (row: Row) => string): string | number | null {
+  switch (key) {
+    case "uploaded":
+      return Date.parse(row.createdAt);
+    case "date":
+      return row.violationAt ? Date.parse(row.violationAt) : null;
+    case "car":
+      return row.plate;
+    case "renter":
+      return row.renterName;
+    case "amount":
+      return row.amountCents;
+    case "status":
+      return statusText(row);
+    case "due":
+      return row.dueDate ? Date.parse(row.dueDate) : null;
+  }
+}
+
+/** Sorted by one column; empty values always last; ties newest upload first. */
+function sortRows(rows: Row[], sort: Sort, statusText: (row: Row) => string): Row[] {
+  const sign = sort.dir === "asc" ? 1 : -1;
+  return [...rows].sort((a, b) => {
+    const x = sortValue(a, sort.key, statusText);
+    const y = sortValue(b, sort.key, statusText);
+    if (x === null && y !== null) return 1;
+    if (y === null && x !== null) return -1;
+    if (x !== null && y !== null && x !== y) {
+      const order =
+        typeof x === "number" && typeof y === "number"
+          ? x - y
+          : String(x).localeCompare(String(y), "de-CH", { numeric: true, sensitivity: "base" });
+      if (order !== 0) return order * sign;
+    }
+    return Date.parse(b.createdAt) - Date.parse(a.createdAt);
+  });
 }
 
 interface Pending {
@@ -88,6 +137,7 @@ export function FinesSection() {
   const fineId = params.get("fine");
 
   const [listing, setListing] = useState<Listing | null>(null);
+  const [sort, setSort] = useState<Sort>(DEFAULT_SORT);
 
   const load = useCallback(async () => {
     const response = await fetch(`/api/admin/fines/?tab=${tab}`);
@@ -235,19 +285,56 @@ export function FinesSection() {
           <p className="px-4 py-6 text-sm text-[var(--admin-faint)]">{F.empty}</p>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[44rem] text-sm">
+            <table className="w-full min-w-[52rem] text-sm">
               <thead className="bg-[var(--admin-sunk)] text-xs uppercase tracking-wider text-[var(--admin-faint)]">
                 <tr>
-                  <th className="px-4 py-2.5 text-left font-medium">{F.colDate}</th>
-                  <th className="px-4 py-2.5 text-left font-medium">{F.colCar}</th>
-                  <th className="px-4 py-2.5 text-left font-medium">{F.colRenter}</th>
-                  <th className="px-4 py-2.5 text-right font-medium">{F.colAmount}</th>
-                  <th className="px-4 py-2.5 text-left font-medium">{F.colStatus}</th>
-                  <th className="px-4 py-2.5 text-left font-medium">{F.colDue}</th>
+                  {(
+                    [
+                      ["uploaded", F.colUploaded, "left"],
+                      ["date", F.colDate, "left"],
+                      ["car", F.colCar, "left"],
+                      ["renter", F.colRenter, "left"],
+                      ["amount", F.colAmount, "right"],
+                      ["status", F.colStatus, "left"],
+                      ["due", F.colDue, "left"],
+                    ] as [SortKey, string, "left" | "right"][]
+                  ).map(([key, name, align]) => {
+                    const active = sort.key === key;
+                    const Arrow = sort.dir === "asc" ? ArrowUp : ArrowDown;
+                    return (
+                      <th
+                        key={key}
+                        aria-sort={active ? (sort.dir === "asc" ? "ascending" : "descending") : "none"}
+                        className={`px-4 py-2.5 font-medium ${align === "right" ? "text-right" : "text-left"}`}
+                      >
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setSort((current) =>
+                              current.key === key
+                                ? { key, dir: current.dir === "asc" ? "desc" : "asc" }
+                                : { key, dir: key === "uploaded" || key === "date" || key === "due" || key === "amount" ? "desc" : "asc" }
+                            )
+                          }
+                          title={active ? (sort.dir === "asc" ? F.sortAscending : F.sortDescending) : undefined}
+                          className={`inline-flex items-center gap-1 uppercase tracking-wider hover:text-[var(--admin-ink)] ${
+                            active ? "text-[var(--admin-ink)]" : ""
+                          }`}
+                        >
+                          {name}
+                          {active ? (
+                            <Arrow className="h-3 w-3" aria-hidden="true" />
+                          ) : (
+                            <ArrowUpDown className="h-3 w-3 opacity-40" aria-hidden="true" />
+                          )}
+                        </button>
+                      </th>
+                    );
+                  })}
                 </tr>
               </thead>
               <tbody>
-                {(listing?.fines ?? []).map((row) => (
+                {sortRows(listing?.fines ?? [], sort, (row) => (row.legacy ? F.legacyStatus : label("status", row.status))).map((row) => (
                   <tr
                     key={row.id}
                     onClick={() => go({ fine: row.id })}
@@ -259,8 +346,11 @@ export function FinesSection() {
                         onClick={(e) => e.preventDefault()}
                         className="font-medium"
                       >
-                        {row.violationAt ? zurich(row.violationAt, row.violationTimeKnown) : "—"}
+                        {zurich(row.createdAt, true)}
                       </a>
+                    </td>
+                    <td className="whitespace-nowrap px-4 py-3 tabular-nums">
+                      {row.violationAt ? zurich(row.violationAt, row.violationTimeKnown) : "—"}
                     </td>
                     <td className="whitespace-nowrap px-4 py-3">{row.plate ?? "—"}</td>
                     <td className="px-4 py-3">{row.renterName ?? "—"}</td>
