@@ -65,6 +65,7 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
         // The list and the company's own records name it by its brand.
         ...(change.brandName !== undefined ? { brandName: change.brandName, name: change.brandName } : {}),
         ...(change.legalName !== undefined ? { legalName: change.legalName } : {}),
+        ...(change.uid !== undefined ? { uid: change.uid } : {}),
         ...(change.officeEmail !== undefined ? { officeEmail: change.officeEmail } : {}),
         ...(change.slug !== undefined ? { slug: change.slug } : {}),
         // Switching off twice keeps the day it was first switched off.

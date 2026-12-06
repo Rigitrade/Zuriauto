@@ -133,6 +133,7 @@ describe("a new partner's payments are tracked from its first day", () => {
         body: JSON.stringify({
           brandName: "NEU CARS",
           legalName: "Neu GmbH",
+          uid: "CHE-111.111.118",
           slug: "neu-cars",
           officeEmail: "office@neu.test",
           owner: { displayName: "Neu", username: "neu-owner", password: "lang-genug-123" },

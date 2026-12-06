@@ -38,6 +38,7 @@ export async function GET(request: Request) {
       slug: true,
       brandName: true,
       legalName: true,
+      uid: true,
       officeEmail: true,
       disabledAt: true,
       createdAt: true,
@@ -103,6 +104,7 @@ export async function POST(request: Request) {
           slug: input.slug,
           brandName: input.brandName,
           legalName: input.legalName,
+          uid: input.uid,
           officeEmail: input.officeEmail,
           // Its renters' payments count from today: nothing of it predates the
           // system, so there is no history to settle (16.11.2026).

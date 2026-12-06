@@ -187,6 +187,13 @@ describe("correcting a partner's details", () => {
     expect(row.brandName).toBe("MEIER CARS AG");
   });
 
+  it("adds or corrects a partner's UID in the register's spelling, and refuses one that is not a UID", async () => {
+    expect((await patchPartner(a, b.organisationId, { uid: "CHE111111118" })).status).toBe(200);
+    expect((await prisma.organisation.findUniqueOrThrow({ where: { id: b.organisationId } })).uid).toBe("CHE-111.111.118");
+    expect((await patchPartner(a, b.organisationId, { uid: "CHE-111.111.119" })).status).toBe(400);
+    expect((await prisma.organisation.findUniqueOrThrow({ where: { id: b.organisationId } })).uid).toBe("CHE-111.111.118");
+  });
+
   it("names and office email are corrected; the list shows the new brand name", async () => {
     const response = await patchPartner(a, b.organisationId, {
       brandName: "MEIER CARS",
