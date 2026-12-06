@@ -7,8 +7,8 @@ import { PasswordInput } from "@/components/admin/parts/PasswordInput";
 import { Panel } from "@/components/admin/parts/Panel";
 import { day } from "@/components/admin/format";
 import { messageForCode, type AdminLabels } from "@/lib/admin/labels";
-import { suggestSlug } from "@/lib/company/slug";
-import { USERNAME_PATTERN } from "@/lib/admin/users";
+import { isValidCompanySlug, suggestSlug } from "@/lib/company/slug";
+import { EMAIL, normaliseUid, suggestUsername, uidProblem, usernameProblem } from "@/lib/admin/partners";
 import { FormError } from "@/components/admin/parts/FormError";
 import { Dialog } from "@/components/admin/parts/Dialog";
 
@@ -25,6 +25,8 @@ export interface PartnerRow {
   brandName: string | null;
   slug: string | null;
   legalName: string | null;
+  /** Swiss company number, CHE-123.456.789 (06.12.2026); null for partners created before. */
+  uid: string | null;
   officeEmail: string | null;
   createdAt: string;
   owners: { username: string; displayName: string }[];
@@ -38,22 +40,167 @@ export interface PartnerRow {
 const INPUT =
   "h-10 rounded-md border border-[var(--admin-rule-strong)] bg-[var(--admin-surface)] px-3 text-sm outline-none focus-visible:border-[var(--admin-accent)] focus-visible:ring-2 focus-visible:ring-[var(--admin-accent)]/20";
 
+/**
+ * A field with a problem: red border, so the eye lands on it before reading.
+ * A whole class string of its own rather than INPUT plus overrides: two border
+ * colours on one element are decided by the stylesheet's order, not the class
+ * order, and the grey one won (06.12.2026).
+ */
+const INPUT_ERROR =
+  "h-10 rounded-md border border-[var(--admin-crit)] bg-[var(--admin-surface)] px-3 text-sm outline-none focus-visible:border-[var(--admin-crit)] focus-visible:ring-2 focus-visible:ring-[var(--admin-crit)]/20";
+
+const inputClass = (error?: string, extra = "") => `${error ? INPUT_ERROR : INPUT} ${extra}`.trim();
+
 const EMPTY = {
   brandName: "",
   legalName: "",
+  uid: "",
   slug: "",
   officeEmail: "",
   owner: { displayName: "", username: "", password: "" },
 };
 
-function Field(props: { label: string; hint?: string; children: React.ReactNode }) {
+type PartnerDraft = typeof EMPTY;
+
+/** The form's fields, named as the server names them in an "invalid" answer. */
+type FieldKey =
+  | "brandName"
+  | "legalName"
+  | "uid"
+  | "slug"
+  | "officeEmail"
+  | "owner.displayName"
+  | "owner.username"
+  | "owner.password";
+
+type FieldErrors = Partial<Record<FieldKey, string>>;
+
+/** In screen order: the first one with a problem gets the cursor. */
+const FIELD_ORDER: FieldKey[] = [
+  "brandName",
+  "legalName",
+  "uid",
+  "slug",
+  "officeEmail",
+  "owner.displayName",
+  "owner.username",
+  "owner.password",
+];
+
+const fieldId = (key: FieldKey) => `partner-${key.replace(".", "-")}`;
+
+/** The short name's own pattern, to tell a badly written one from one the site keeps for itself. */
+const SLUG_SHAPE = /^[a-z0-9](?:[a-z0-9-]{1,30}[a-z0-9])$/;
+
+function Field(props: {
+  label: string;
+  hint?: string;
+  error?: string;
+  htmlFor?: string;
+  /** Shown under the message, e.g. a valid username to take instead. */
+  after?: React.ReactNode;
+  children: React.ReactNode;
+}) {
   return (
-    <label className="grid gap-1">
-      <span className="text-xs text-[var(--admin-muted)]">{props.label}</span>
+    <div className="grid gap-1">
+      <label htmlFor={props.htmlFor} className="text-xs text-[var(--admin-muted)]">
+        {props.label}
+      </label>
       {props.children}
-      {props.hint && <span className="text-xs text-[var(--admin-faint)]">{props.hint}</span>}
-    </label>
+      {props.error ? (
+        <span id={props.htmlFor ? `${props.htmlFor}-error` : undefined} className="text-xs font-medium text-[var(--admin-crit)]">
+          {props.error}
+        </span>
+      ) : (
+        props.hint && <span className="text-xs text-[var(--admin-faint)]">{props.hint}</span>
+      )}
+      {props.after}
+    </div>
   );
+}
+
+/** The message by a username, saying what is wrong rather than repeating the rule. */
+function usernameMessage(L: AdminLabels, value: string): string | undefined {
+  const P = L.partners;
+  switch (usernameProblem(value)) {
+    case "empty":
+      return P.errRequired;
+    case "space":
+      return P.errUsernameSpace;
+    case "characters":
+      return P.errUsernameChars;
+    case "length":
+      return P.errUsernameLength;
+    default:
+      return undefined;
+  }
+}
+
+function uidMessage(L: AdminLabels, value: string): string | undefined {
+  const P = L.partners;
+  switch (uidProblem(value)) {
+    case "empty":
+      return P.errRequired;
+    case "format":
+      return P.errUidFormat;
+    case "checkDigit":
+      return P.errUidCheck;
+    default:
+      return undefined;
+  }
+}
+
+function slugMessage(L: AdminLabels, value: string): string | undefined {
+  const slug = value.trim().toLowerCase();
+  if (!slug) return L.partners.errRequired;
+  if (isValidCompanySlug(slug)) return undefined;
+  // Well formed but one the site uses itself ("admin", "pickup"…): taken, as far as anyone is concerned.
+  return SLUG_SHAPE.test(slug) ? L.partners.slugTaken : L.partners.errSlug;
+}
+
+function emailMessage(L: AdminLabels, value: string): string | undefined {
+  const email = value.trim();
+  if (!email) return L.partners.errRequired;
+  return EMAIL.test(email) ? undefined : L.partners.errEmail;
+}
+
+/** The same rules the server applies (lib/admin/partners.ts), checked before sending. */
+function checkDraft(L: AdminLabels, draft: PartnerDraft): FieldErrors {
+  const P = L.partners;
+  const errors: FieldErrors = {
+    brandName: draft.brandName.trim() ? undefined : P.errRequired,
+    legalName: draft.legalName.trim() ? undefined : P.errRequired,
+    uid: uidMessage(L, draft.uid),
+    slug: slugMessage(L, draft.slug),
+    officeEmail: emailMessage(L, draft.officeEmail),
+    "owner.displayName": draft.owner.displayName.trim() ? undefined : P.errRequired,
+    "owner.username": usernameMessage(L, draft.owner.username),
+    "owner.password": draft.owner.password.length >= 10 ? undefined : L.accounts.passwordTooShort,
+  };
+  return Object.fromEntries(Object.entries(errors).filter(([, message]) => message)) as FieldErrors;
+}
+
+/** The server named fields as invalid: say for each what it most likely wants. */
+function serverFieldErrors(L: AdminLabels, draft: PartnerDraft, fields: string[]): FieldErrors {
+  const P = L.partners;
+  const errors: FieldErrors = {};
+  for (const field of fields) {
+    const key = field as FieldKey;
+    if (!FIELD_ORDER.includes(key)) continue;
+    errors[key] =
+      key === "uid"
+        ? (uidMessage(L, draft.uid) ?? P.errUidFormat)
+        : key === "slug"
+          ? (slugMessage(L, draft.slug) ?? P.errSlug)
+          : key === "officeEmail"
+            ? (emailMessage(L, draft.officeEmail) ?? P.errEmail)
+            : key === "owner.username"
+              ? (usernameMessage(L, draft.owner.username) ?? L.accounts.usernameInvalid)
+              : key === "owner.password"
+                ? L.accounts.passwordTooShort
+                : P.errRequired;
+  }
+  return errors;
 }
 
 /** The minimum a partner needs; its owner fills in the rest under Firma. */
@@ -68,13 +215,17 @@ export function PartnerForm(props: {
   const { L } = props;
   const P = L.partners;
   const [draft, setDraft] = useState(EMPTY);
-  // The short name follows the brand name until somebody edits it by hand.
+  // The short name follows the brand name, and the username the owner's name,
+  // until somebody edits them by hand.
   const [slugTouched, setSlugTouched] = useState(false);
+  const [usernameTouched, setUsernameTouched] = useState(false);
+  const [errors, setErrors] = useState<FieldErrors>({});
   const [busy, setBusy] = useState(false);
 
-  const fieldLabels: Record<string, string> = {
+  const fieldLabels: Record<FieldKey, string> = {
     brandName: P.brandName,
     legalName: P.legalName,
+    uid: P.uid,
     slug: P.slug,
     officeEmail: P.officeEmail,
     "owner.displayName": L.accounts.displayName,
@@ -82,13 +233,36 @@ export function PartnerForm(props: {
     "owner.password": L.accounts.newPassword,
   };
 
+  /** Marks the fields, says which ones by the button, and puts the cursor in the first. */
+  function showErrors(next: FieldErrors) {
+    setErrors(next);
+    const keys = FIELD_ORDER.filter((key) => next[key]);
+    if (keys.length === 0) return;
+    props.onError(P.errSummary.replace("{fields}", keys.map((key) => fieldLabels[key]).join(", ")));
+    requestAnimationFrame(() => document.getElementById(fieldId(keys[0]))?.focus());
+  }
+
+  /** Editing a field clears its own message; the others stay until the next try. */
+  function clear(key: FieldKey) {
+    if (!errors[key]) return;
+    const rest = { ...errors };
+    delete rest[key];
+    setErrors(rest);
+    if (Object.keys(rest).length === 0) props.onError("");
+  }
+
+  const a11y = (key: FieldKey) => ({
+    id: fieldId(key),
+    "aria-invalid": errors[key] ? true : undefined,
+    "aria-describedby": errors[key] ? `${fieldId(key)}-error` : undefined,
+  });
+
   async function submit(event: React.FormEvent) {
     event.preventDefault();
     props.onError("");
-    if (draft.owner.password.length < 10) return props.onError(L.accounts.passwordTooShort);
-    if (!USERNAME_PATTERN.test(draft.owner.username.trim().toLowerCase())) {
-      return props.onError(L.accounts.usernameInvalid);
-    }
+    const found = checkDraft(L, draft);
+    if (Object.keys(found).length > 0) return showErrors(found);
+    setErrors({});
 
     setBusy(true);
     try {
@@ -100,13 +274,17 @@ export function PartnerForm(props: {
       const result = await response.json().catch(() => ({}));
       if (!response.ok) {
         if (result.code === "invalid" && Array.isArray(result.fields)) {
-          const names = result.fields.map((field: string) => fieldLabels[field] ?? field).join(", ");
-          return props.onError(P.checkFields.replace("{fields}", names));
+          const named = serverFieldErrors(L, draft, result.fields);
+          if (Object.keys(named).length > 0) return showErrors(named);
+          return props.onError(P.checkFields.replace("{fields}", result.fields.join(", ")));
         }
+        if (result.code === "slug-taken") return showErrors({ slug: P.slugTaken });
+        if (result.code === "username-taken") return showErrors({ "owner.username": L.accounts.usernameTaken });
         return props.onError(messageForCode(L, result.code));
       }
       setDraft(EMPTY);
       setSlugTouched(false);
+      setUsernameTouched(false);
       props.onCreated(
         P.created.replace("{name}", result.partner.name).replace("{username}", result.owner.username)
       );
@@ -115,72 +293,158 @@ export function PartnerForm(props: {
     }
   }
 
+  // A valid username to offer when the one typed is refused.
+  const suggestion = suggestUsername(draft.owner.displayName || draft.owner.username);
+  const offerSuggestion =
+    Boolean(errors["owner.username"]) && usernameProblem(suggestion) === null && suggestion !== draft.owner.username;
+
   return (
-    <form onSubmit={submit} className="grid gap-3">
+    <form onSubmit={submit} noValidate className="grid gap-3">
       <p className="text-xs font-semibold uppercase tracking-wide text-[var(--admin-faint)]">{P.sectionCompany}</p>
-      <Field label={P.brandName}>
+      <Field label={P.brandName} error={errors.brandName} htmlFor={fieldId("brandName")}>
         <input
+          {...a11y("brandName")}
           required
           value={draft.brandName}
-          onChange={(e) =>
+          onChange={(e) => {
+            clear("brandName");
+            if (!slugTouched) clear("slug");
             setDraft({
               ...draft,
               brandName: e.target.value,
               slug: slugTouched ? draft.slug : suggestSlug(e.target.value),
-            })
-          }
-          className={INPUT}
+            });
+          }}
+          className={inputClass(errors.brandName)}
         />
       </Field>
-      <Field label={P.legalName}>
-        <input required value={draft.legalName} onChange={(e) => setDraft({ ...draft, legalName: e.target.value })} className={INPUT} />
-      </Field>
-      <Field label={P.slug} hint={P.slugHint}>
+      <Field label={P.legalName} error={errors.legalName} htmlFor={fieldId("legalName")}>
         <input
+          {...a11y("legalName")}
+          required
+          value={draft.legalName}
+          onChange={(e) => {
+            clear("legalName");
+            setDraft({ ...draft, legalName: e.target.value });
+          }}
+          className={inputClass(errors.legalName)}
+        />
+      </Field>
+      <Field label={P.uid} hint={P.uidHint} error={errors.uid} htmlFor={fieldId("uid")}>
+        <input
+          {...a11y("uid")}
+          required
+          value={draft.uid}
+          placeholder="CHE-123.456.789"
+          onChange={(e) => {
+            clear("uid");
+            setDraft({ ...draft, uid: e.target.value });
+          }}
+          // Shown in the register's spelling once it is a UID, however it was typed.
+          onBlur={() => setDraft((d) => ({ ...d, uid: normaliseUid(d.uid) ?? d.uid }))}
+          autoCapitalize="characters"
+          spellCheck={false}
+          className={inputClass(errors.uid, "font-mono")}
+        />
+      </Field>
+      <Field label={P.slug} hint={P.slugHint} error={errors.slug} htmlFor={fieldId("slug")}>
+        <input
+          {...a11y("slug")}
           required
           value={draft.slug}
           onChange={(e) => {
             setSlugTouched(true);
+            clear("slug");
             setDraft({ ...draft, slug: e.target.value });
           }}
           autoCapitalize="none"
           spellCheck={false}
-          className={`${INPUT} font-mono`}
+          className={inputClass(errors.slug, "font-mono")}
         />
       </Field>
-      <Field label={P.officeEmail} hint={P.officeEmailHint}>
+      <Field label={P.officeEmail} hint={P.officeEmailHint} error={errors.officeEmail} htmlFor={fieldId("officeEmail")}>
         <input
+          {...a11y("officeEmail")}
           required
           type="email"
           value={draft.officeEmail}
-          onChange={(e) => setDraft({ ...draft, officeEmail: e.target.value })}
-          className={INPUT}
+          onChange={(e) => {
+            clear("officeEmail");
+            setDraft({ ...draft, officeEmail: e.target.value });
+          }}
+          className={inputClass(errors.officeEmail)}
         />
       </Field>
 
       <p className="mt-2 text-xs font-semibold uppercase tracking-wide text-[var(--admin-faint)]">{P.sectionOwner}</p>
-      <Field label={L.accounts.displayName}>
+      <Field label={L.accounts.displayName} error={errors["owner.displayName"]} htmlFor={fieldId("owner.displayName")}>
         <input
+          {...a11y("owner.displayName")}
           required
           value={draft.owner.displayName}
-          onChange={(e) => setDraft({ ...draft, owner: { ...draft.owner, displayName: e.target.value } })}
-          className={INPUT}
+          onChange={(e) => {
+            clear("owner.displayName");
+            if (!usernameTouched) clear("owner.username");
+            setDraft({
+              ...draft,
+              owner: {
+                ...draft.owner,
+                displayName: e.target.value,
+                username: usernameTouched ? draft.owner.username : suggestUsername(e.target.value),
+              },
+            });
+          }}
+          className={inputClass(errors["owner.displayName"])}
         />
       </Field>
-      <Field label={L.accounts.username} hint={L.accounts.usernameInvalid}>
+      <Field
+        label={L.accounts.username}
+        hint={L.accounts.usernameInvalid}
+        error={errors["owner.username"]}
+        htmlFor={fieldId("owner.username")}
+        after={
+          offerSuggestion && (
+            <span className="flex flex-wrap items-center gap-x-2 text-xs text-[var(--admin-muted)]">
+              {P.usernameSuggest} <code className="font-mono text-[var(--admin-ink)]">{suggestion}</code>
+              <button
+                type="button"
+                onClick={() => {
+                  setUsernameTouched(true);
+                  clear("owner.username");
+                  setDraft({ ...draft, owner: { ...draft.owner, username: suggestion } });
+                }}
+                className="font-medium text-[var(--admin-accent)] hover:underline"
+              >
+                {P.useSuggestion}
+              </button>
+            </span>
+          )
+        }
+      >
         <input
+          {...a11y("owner.username")}
           required
           value={draft.owner.username}
-          onChange={(e) => setDraft({ ...draft, owner: { ...draft.owner, username: e.target.value } })}
+          onChange={(e) => {
+            setUsernameTouched(true);
+            clear("owner.username");
+            // Sign-in names are lower case (lib/admin/users.ts); show it that way as it is typed.
+            setDraft({ ...draft, owner: { ...draft.owner, username: e.target.value.toLowerCase() } });
+          }}
           autoCapitalize="none"
+          autoComplete="off"
           spellCheck={false}
-          className={INPUT}
+          className={inputClass(errors["owner.username"], "font-mono")}
         />
       </Field>
-      <Field label={L.accounts.newPassword}>
+      <Field label={L.accounts.newPassword} error={errors["owner.password"]} htmlFor={fieldId("owner.password")}>
         <PasswordInput
+          id={fieldId("owner.password")}
           value={draft.owner.password}
-          onChange={(password) => setDraft({ ...draft, owner: { ...draft.owner, password } })}
+          onChange={(password) => {
+            clear("owner.password");
+            setDraft({ ...draft, owner: { ...draft.owner, password } });
+          }}
           L={L}
           placeholder={L.accounts.passwordTooShort}
         />
@@ -555,17 +819,20 @@ function PartnerEditForm(props: { L: AdminLabels; partner: PartnerRow; onSaved: 
   const original = {
     brandName: partner.brandName ?? partner.name,
     legalName: partner.legalName ?? "",
+    uid: partner.uid ?? "",
     slug: partner.slug ?? "",
     officeEmail: partner.officeEmail ?? "",
   };
   const [draft, setDraft] = useState(original);
   const [error, setError] = useState("");
+  const [uidError, setUidError] = useState<string | undefined>(undefined);
   const [busy, setBusy] = useState(false);
   const slugChanged = draft.slug.trim().toLowerCase() !== original.slug;
 
   const fieldLabels: Record<string, string> = {
     brandName: P.brandName,
     legalName: P.legalName,
+    uid: P.uid,
     slug: P.slug,
     officeEmail: P.officeEmail,
   };
@@ -573,6 +840,15 @@ function PartnerEditForm(props: { L: AdminLabels; partner: PartnerRow; onSaved: 
   async function submit(event: React.FormEvent) {
     event.preventDefault();
     setError("");
+    if (draft.uid.trim() !== original.uid) {
+      const problem = uidMessage(L, draft.uid);
+      if (problem) {
+        setUidError(problem);
+        setError(P.errSummary.replace("{fields}", P.uid));
+        document.getElementById("partner-edit-uid")?.focus();
+        return;
+      }
+    }
     const changed = Object.fromEntries(
       (Object.keys(draft) as (keyof typeof draft)[])
         .filter((key) => draft[key].trim() !== original[key])
@@ -607,6 +883,23 @@ function PartnerEditForm(props: { L: AdminLabels; partner: PartnerRow; onSaved: 
       </Field>
       <Field label={P.legalName}>
         <input required value={draft.legalName} onChange={(e) => setDraft({ ...draft, legalName: e.target.value })} className={INPUT} />
+      </Field>
+      <Field label={P.uid} hint={P.uidHint} error={uidError} htmlFor="partner-edit-uid">
+        <input
+          id="partner-edit-uid"
+          aria-invalid={uidError ? true : undefined}
+          aria-describedby={uidError ? "partner-edit-uid-error" : undefined}
+          value={draft.uid}
+          placeholder="CHE-123.456.789"
+          onChange={(e) => {
+            setUidError(undefined);
+            setDraft({ ...draft, uid: e.target.value });
+          }}
+          onBlur={() => setDraft((d) => ({ ...d, uid: normaliseUid(d.uid) ?? d.uid }))}
+          autoCapitalize="characters"
+          spellCheck={false}
+          className={inputClass(uidError, "font-mono")}
+        />
       </Field>
       <Field label={P.slug} hint={P.slugHint}>
         <input

@@ -34,6 +34,8 @@ beforeEach(async () => {
 const meier = {
   brandName: "MEIER CARS",
   legalName: "Meier Mietwagen GmbH",
+  // Typed loosely on purpose: stored in the register's spelling (06.12.2026).
+  uid: "che 123 456 788",
   slug: "meier",
   officeEmail: "office@meier-cars.ch",
   owner: { displayName: "Hans Meier", username: "meier", password: "lang-genug-123" },
@@ -63,6 +65,7 @@ describe("POST /api/admin/partners", () => {
       name: "MEIER CARS",
       brandName: "MEIER CARS",
       legalName: "Meier Mietwagen GmbH",
+      uid: "CHE-123.456.788",
       officeEmail: "office@meier-cars.ch",
     });
     const owner = await prisma.adminUser.findUniqueOrThrow({ where: { username: "meier" } });
@@ -116,6 +119,15 @@ describe("POST /api/admin/partners", () => {
     expect(await prisma.organisation.count({ where: { slug: "meier" } })).toBe(0);
   });
 
+  it("refuses a UID that is not one, or whose check digit is wrong, naming the field", async () => {
+    for (const uid of ["", "123.456.788", "CHE-123.456.789"]) {
+      const response = await POST(post(siteOwner, { ...meier, uid }));
+      expect(response.status, uid).toBe(400);
+      expect((await response.json()).fields, uid).toEqual(["uid"]);
+    }
+    expect(await prisma.organisation.count({ where: { slug: "meier" } })).toBe(0);
+  });
+
   it("names the fields that are missing or wrong", async () => {
     const response = await POST(post(siteOwner, { ...meier, officeEmail: "", owner: { ...meier.owner, password: "kurz" } }));
 
@@ -139,6 +151,7 @@ describe("GET /api/admin/partners", () => {
       name: "MEIER CARS",
       slug: "meier",
       legalName: "Meier Mietwagen GmbH",
+      uid: "CHE-123.456.788",
       officeEmail: "office@meier-cars.ch",
       owners: [{ username: "meier", displayName: "Hans Meier" }],
       cars: 0,
