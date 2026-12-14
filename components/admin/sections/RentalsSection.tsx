@@ -34,8 +34,12 @@ export function RentalsSection() {
                 rental={rental}
                 L={L}
                 busy={busy}
-                onClose={() =>
-                  write(`/api/admin/rentals/${rental.id}/close/`, { method: "POST" })
+                onClose={(endedAt) =>
+                  write(`/api/admin/rentals/${rental.id}/close/`, {
+                    method: "POST",
+                    headers: { "content-type": "application/json" },
+                    body: JSON.stringify(endedAt ? { endedAt } : {}),
+                  })
                 }
               />
             ))}
