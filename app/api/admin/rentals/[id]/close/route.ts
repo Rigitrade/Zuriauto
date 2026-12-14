@@ -3,6 +3,7 @@ import { prisma } from "@/lib/db";
 import { requireAdmin } from "@/lib/admin/session";
 import { inCompany, notFound } from "@/lib/admin/scope";
 import { closeRental, RentalAlreadyClosed } from "@/lib/rental/closeRental";
+import { resolveCloseTime } from "@/lib/admin/closeTime";
 
 /**
  * Marking a rental finished and returning its car to the fleet.
@@ -12,6 +13,11 @@ import { closeRental, RentalAlreadyClosed } from "@/lib/rental/closeRental";
  * signature, produces a document, and since 2026-09-30 closes the rental by
  * itself. This is for a car that came back without one — and for returns
  * submitted before that change, which are still waiting here.
+ *
+ * The body may carry `endedAt`, the Zurich time the car actually came back
+ * (`YYYY-MM-DDTHH:mm`), for a car closed a day late (owner, 14.12.2026). The
+ * rental then ends at that moment, so the weeks owed are counted to it. No
+ * body, or an empty one, closes now.
  *
  * Both rows move in one transaction. Half of this — a completed rental whose
  * car is still `rented`, or a freed car whose rental is still active — is worse
@@ -42,6 +48,7 @@ export async function POST(
     select: {
       id: true,
       status: true,
+      startAt: true,
       carId: true,
       organisationId: true,
       // The return protocol's settlement, if the renter submitted one.
@@ -65,6 +72,16 @@ export async function POST(
     );
   }
 
+  // An unreadable body is treated as no body: the close without a time is
+  // the one every older client sends.
+  const body: { endedAt?: unknown } = await request.json().catch(() => ({}));
+  const clickedAt = new Date();
+  const endedAt = resolveCloseTime(body?.endedAt, rental.startAt, clickedAt);
+  if (!endedAt.ok) {
+    return NextResponse.json({ code: endedAt.code }, { status: 400 });
+  }
+  const backdated = endedAt.at.getTime() < clickedAt.getTime();
+
   // A return submitted before returns closed their own rentals is still
   // waiting here, and its declared balance is raised on this close. See
   // lib/rental/closeRental.ts.
@@ -85,9 +102,15 @@ export async function POST(
           // `manual` on purpose: a later reconciliation has to be able to tell
           // an override from a rental closed by the return flow.
           type: "rental.closed.manual",
-          payload: { closedBy: user.username, closedByName: user.displayName },
+          // A back-dated close keeps the real moment of the click beside the
+          // time it was dated to, so the history can say both.
+          payload: {
+            closedBy: user.username,
+            closedByName: user.displayName,
+            ...(backdated ? { recordedAt: clickedAt.toISOString() } : {}),
+          },
         },
-        now: new Date(),
+        now: endedAt.at,
       })
     );
   } catch (error) {

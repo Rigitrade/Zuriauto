@@ -281,6 +281,129 @@ describe("POST /api/admin/rentals/[id]/close", () => {
  * tests/db/persistReturn.test.ts). These cover the returns recorded before
  * that, which are still waiting for this close.
  */
+/** A close carrying the time the car came back, as the Rentals page sends it. */
+async function requestAt(endedAt: string): Promise<Request> {
+  return new Request("https://zuriauto.ch/api/admin/rentals/x/close/", {
+    method: "POST",
+    headers: {
+      cookie: `${ADMIN_COOKIE}=${await signedInCookie()}`,
+      "content-type": "application/json",
+    },
+    body: JSON.stringify({ endedAt }),
+  });
+}
+
+describe("closing with the time the car came back (owner, 14.12.2026)", () => {
+  beforeEach(() => {
+    process.env.ADMIN_SECRET = SECRET;
+  });
+
+  // Handed over Monday 17.08.2026, 10:00 in Zurich (CEST).
+  const START = new Date("2026-08-17T08:00:00.000Z");
+
+  /** A weekly rental from START; `running` is one signed with no end. */
+  async function weeklyRental(running = false): Promise<string> {
+    const saved = await activeRental();
+    await prisma.rental.update({
+      where: { id: saved.rentalId },
+      data: { startAt: START, ...(running ? { endAt: null } : {}) },
+    });
+    return saved.rentalId;
+  }
+
+  it("ends a running rental at the typed Zurich time, not at the click", async () => {
+    const rentalId = await weeklyRental(true);
+    const response = await POST(await requestAt("2026-08-23T19:30"), params(rentalId));
+    expect(response.status).toBe(200);
+
+    const rental = await prisma.rental.findUniqueOrThrow({ where: { id: rentalId } });
+    expect(rental.status).toBe("COMPLETED");
+    // 19:30 CEST is 17:30Z.
+    expect(rental.endAt?.toISOString()).toBe("2026-08-23T17:30:00.000Z");
+  });
+
+  it("dates the close to the typed time and keeps the moment of the click", async () => {
+    const rentalId = await weeklyRental();
+    const before = (await prisma.rental.findUniqueOrThrow({ where: { id: rentalId } })).endAt;
+    const response = await POST(await requestAt("2026-08-23T19:30"), params(rentalId));
+    expect(response.status).toBe(200);
+
+    // A rental with an agreed end keeps the one it signed for, as every
+    // close does; the close event below is what billing and fines read.
+    const rental = await prisma.rental.findUniqueOrThrow({ where: { id: rentalId } });
+    expect(rental.endAt?.toISOString()).toBe(before?.toISOString());
+
+    // The close event is dated to the return, which is what the weeks owed
+    // are counted to, and keeps the real moment of the click beside it.
+    const close = await prisma.rentalEvent.findFirstOrThrow({
+      where: { rentalId, type: "rental.closed.manual" },
+    });
+    expect(close.createdAt.toISOString()).toBe("2026-08-23T17:30:00.000Z");
+    const payload = close.payload as { recordedAt?: string };
+    expect(payload.recordedAt).toBeDefined();
+    expect(new Date(payload.recordedAt!).getTime()).toBeGreaterThan(
+      close.createdAt.getTime()
+    );
+    expect(await fleetSlugs()).toContain("prius-zh513925");
+  });
+
+  it("leaves a week that began after the return for the office to decide", async () => {
+    const rentalId = await weeklyRental();
+    const org = await ensureOrganisation(prisma);
+    // The daily run added week 2 on Monday morning; the car had come back on
+    // Sunday evening and was only closed afterwards.
+    await prisma.charge.create({
+      data: {
+        organisationId: org.id,
+        rentalId,
+        weekNumber: 2,
+        dueDate: new Date("2026-08-24T08:00:00.000Z"),
+        amountCents: 45_000,
+      },
+    });
+
+    await POST(await requestAt("2026-08-23T19:30"), params(rentalId));
+
+    const { closedAtOf, pendingAfterClose } = await import("@/lib/payments/afterClose");
+    const rental = await prisma.rental.findUniqueOrThrow({
+      where: { id: rentalId },
+      select: {
+        events: { select: { type: true, createdAt: true } },
+        charges: {
+          select: { id: true, weekNumber: true, dueDate: true, status: true, keptAfterReturn: true },
+        },
+      },
+    });
+    const pending = pendingAfterClose(rental.charges, closedAtOf(rental.events));
+    const week2 = rental.charges.find((c) => c.weekNumber === 2);
+    expect(pending).toEqual([week2?.id]);
+  });
+
+  it("refuses a time in the future and leaves the rental open", async () => {
+    const rentalId = await weeklyRental();
+    const response = await POST(await requestAt("2099-01-01T10:00"), params(rentalId));
+    expect(response.status).toBe(400);
+    expect((await response.json()).code).toBe("endInFuture");
+    expect(
+      (await prisma.rental.findUniqueOrThrow({ where: { id: rentalId } })).status
+    ).toBe("ACTIVE");
+  });
+
+  it("refuses a time before the handover", async () => {
+    const rentalId = await weeklyRental();
+    const response = await POST(await requestAt("2026-08-17T09:59"), params(rentalId));
+    expect(response.status).toBe(400);
+    expect((await response.json()).code).toBe("endBeforeStart");
+  });
+
+  it("refuses a time it cannot read", async () => {
+    const rentalId = await weeklyRental();
+    const response = await POST(await requestAt("23.08.2026 19:30"), params(rentalId));
+    expect(response.status).toBe(400);
+    expect((await response.json()).code).toBe("notADateTime");
+  });
+});
+
 describe("closing a waiting return settles its declared balance", () => {
   it("frees the car of a return that was waiting", async () => {
     const rentalId = await returnedRentalOwing({});

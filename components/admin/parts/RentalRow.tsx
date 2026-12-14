@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { day, until } from "@/components/admin/format";
+import { toZurichInput } from "@/lib/admin/rentalPeriod";
 import { ReturnReview } from "./ReturnReview";
 import { DocumentsDialog } from "./DocumentsDialog";
 import { RentalAccountDialog } from "./RentalAccountDialog";
@@ -28,7 +29,8 @@ export function RentalRow({
   rental: Rental;
   L: Labels;
   busy: boolean;
-  onClose: () => Promise<boolean>;
+  /** `endedAt` is the Zurich time the car came back; absent means now. */
+  onClose: (endedAt?: string) => Promise<boolean>;
 }) {
   const [confirming, setConfirming] = useState(false);
   const [reviewing, setReviewing] = useState(false);
@@ -44,7 +46,7 @@ export function RentalRow({
         busy={busy}
         open={reviewing}
         onClose={() => setReviewing(false)}
-        onApprove={onClose}
+        onApprove={() => onClose()}
       />
       <DocumentsDialog
         rental={rental}
@@ -119,25 +121,7 @@ export function RentalRow({
         >
           {L.ret.heading}
         </button>
-      ) : confirming ? (
-        <div className="flex shrink-0 items-center gap-2">
-          <button
-            type="button"
-            disabled={busy}
-            onClick={onClose}
-            className="h-9 rounded-md bg-[var(--admin-accent)] px-3 text-sm font-medium text-[var(--admin-accent-ink)] transition-opacity hover:opacity-90 disabled:opacity-40"
-          >
-            {L.rentals.closeConfirm}
-          </button>
-          <button
-            type="button"
-            onClick={() => setConfirming(false)}
-            className="h-9 rounded-md px-2.5 text-sm text-[var(--admin-muted)] underline underline-offset-2"
-          >
-            {L.rentals.cancel}
-          </button>
-        </div>
-      ) : (
+      ) : confirming ? null : (
         <button
           type="button"
           onClick={() => setConfirming(true)}
@@ -151,6 +135,108 @@ export function RentalRow({
         </button>
       )}
       </span>
+
+      {confirming && !returned && (
+        <CloseForm
+          rental={rental}
+          L={L}
+          busy={busy}
+          onCancel={() => setConfirming(false)}
+          onClose={onClose}
+        />
+      )}
     </li>
+  );
+}
+
+/**
+ * The close, with the time the car came back.
+ *
+ * Filled with now, so a close at the kerbside is the two clicks it always was.
+ * A car that came back yesterday and is closed today gets yesterday's time
+ * typed in (owner, 14.12.2026), and the rental ends then: the weeks owed are
+ * counted to that moment, not to the click.
+ *
+ * On its own line under the row, as the period correction in the history is:
+ * a date box does not fit beside three buttons on a phone.
+ */
+function CloseForm({
+  rental,
+  L,
+  busy,
+  onCancel,
+  onClose,
+}: {
+  rental: Rental;
+  L: Labels;
+  busy: boolean;
+  onCancel: () => void;
+  onClose: (endedAt?: string) => Promise<boolean>;
+}) {
+  // Zurich wall clock, never the browser's: see toZurichInput.
+  const [endedAt, setEndedAt] = useState(() => toZurichInput(new Date().toISOString()));
+  const now = toZurichInput(new Date().toISOString());
+  const start = toZurichInput(rental.startAt);
+
+  // A string compare is a date compare for this format. The server checks the
+  // same, with a few minutes' slack for a clock that runs ahead.
+  const problem =
+    endedAt === ""
+      ? null
+      : endedAt > now
+        ? L.errors.endInFuture
+        : start && endedAt < start
+          ? L.errors.endBeforeStart
+          : null;
+
+  return (
+    <form
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (problem || endedAt === "") return;
+        void onClose(endedAt);
+      }}
+      className="grid w-full gap-2.5 rounded-md border border-[var(--admin-rule)] bg-[var(--admin-sunk)]/40 p-3"
+    >
+      <label className="grid min-w-0 gap-1 sm:max-w-xs">
+        <span className="text-xs text-[var(--admin-muted)]">{L.rentals.closeAt}</span>
+        <input
+          type="datetime-local"
+          value={endedAt}
+          min={start || undefined}
+          max={now}
+          required
+          onChange={(event) => setEndedAt(event.target.value)}
+          className={`h-10 w-full min-w-0 rounded-md border bg-[var(--admin-surface)] px-3 text-sm tabular-nums outline-none focus-visible:ring-2 ${
+            problem
+              ? "border-[var(--admin-crit)] focus-visible:ring-[var(--admin-crit)]/20"
+              : "border-[var(--admin-rule-strong)] focus-visible:border-[var(--admin-accent)] focus-visible:ring-[var(--admin-accent)]/20"
+          }`}
+        />
+      </label>
+
+      {problem ? (
+        <p className="text-xs text-[var(--admin-crit)]">{problem}</p>
+      ) : (
+        <p className="text-xs text-[var(--admin-faint)]">{L.rentals.closeAtHint}</p>
+      )}
+
+      <div className="flex flex-wrap gap-2">
+        <button
+          type="submit"
+          disabled={busy || problem !== null || endedAt === ""}
+          className="h-9 rounded-md bg-[var(--admin-accent)] px-3 text-sm font-medium text-[var(--admin-accent-ink)] transition-opacity hover:opacity-90 disabled:opacity-40"
+        >
+          {L.rentals.closeConfirm}
+        </button>
+        <button
+          type="button"
+          onClick={onCancel}
+          className="h-9 rounded-md px-2.5 text-sm text-[var(--admin-muted)] underline underline-offset-2"
+        >
+          {L.rentals.cancel}
+        </button>
+      </div>
+    </form>
   );
 }
