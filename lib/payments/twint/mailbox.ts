@@ -10,6 +10,7 @@
 
 import { ImapFlow } from "imapflow";
 import { TWINT_SENDER } from "./authentic";
+import { HANDED_OVER, unpackHandedOver } from "./handedOver";
 import type { RawMail } from "./ingest";
 
 export interface MailboxConfig {
@@ -60,10 +61,18 @@ export async function fetchTwintMails(config: MailboxConfig, now: Date): Promise
     try {
       const since = new Date(now.getTime() - config.lookbackDays * DAY_MS);
       const uids = (await client.search({ from: TWINT_SENDER, since }, { uid: true })) || [];
-      if (uids.length === 0) return [];
       const mails: RawMail[] = [];
-      for await (const message of client.fetch(uids.join(","), { source: true }, { uid: true })) {
-        if (message.source) mails.push({ uid: message.uid, source: message.source });
+      if (uids.length > 0) {
+        for await (const message of client.fetch(uids.join(","), { source: true }, { uid: true })) {
+          if (message.source) mails.push({ uid: message.uid, source: message.source });
+        }
+      }
+      const handedOver =
+        (await client.search({ header: { "message-id": HANDED_OVER.messageId }, since }, { uid: true })) || [];
+      if (handedOver.length > 0) {
+        for await (const message of client.fetch(handedOver.join(","), { source: true }, { uid: true })) {
+          if (message.source) mails.push(...(await unpackHandedOver(message.source)));
+        }
       }
       return mails;
     } finally {

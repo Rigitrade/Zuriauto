@@ -64,8 +64,8 @@ Redeploy after changing variables — they are read at build time.
 
 ## 3. The trigger
 
-Live since 22.12.2026: `vercel.json` runs it once a day at 05:00 UTC, before
-the daily run at 06:00 sends reminders. The mailbox is `pay@zuriauto.ch`,
+Live since 22.12.2026: `vercel.json` runs it twice a day, at 05:00 UTC, before
+the daily run at 06:00 sends reminders, and at 16:00 UTC. The mailbox is `pay@zuriauto.ch`,
 which TWINT writes to directly. On the free plan a cron may start up to 59
 minutes late, so keep the two at least an hour apart.
 
