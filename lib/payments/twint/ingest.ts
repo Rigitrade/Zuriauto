@@ -31,6 +31,8 @@ import { parseNotification, type TwintNotification } from "./parse";
 export interface RawMail {
   uid: number | null;
   source: Buffer;
+  /** Out of the office's one-time handover (handedOver.ts): accepted without TWINT's signature. */
+  handedOver?: true;
 }
 
 export type IngestOutcome = "booked" | "review" | "duplicate" | "unsigned" | "unreadable" | "other-store";
@@ -106,7 +108,7 @@ export async function readMail(mail: RawMail, options: ReadOptions = {}): Promis
     receivedAt: parsed.date ?? null,
   };
 
-  if (!(await verify(mail.source))) {
+  if (!mail.handedOver && !(await verify(mail.source))) {
     console.warn(`[twint] uid ${mail.uid}: not signed by TWINT, skipped`);
     return { ok: false, outcome: "unsigned", reason: "UNSIGNED", detail: null, about };
   }
