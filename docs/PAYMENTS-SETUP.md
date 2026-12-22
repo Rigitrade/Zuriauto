@@ -62,7 +62,14 @@ Production:
 `CRON_SECRET` already exists; the payments route uses the same one.
 Redeploy after changing variables — they are read at build time.
 
-## 3. The trigger, every 10 minutes
+## 3. The trigger
+
+Live since 22.12.2026: `vercel.json` runs it once a day at 05:00 UTC, before
+the daily run at 06:00 sends reminders. The mailbox is `pay@zuriauto.ch`,
+which TWINT writes to directly. On the free plan a cron may start up to 59
+minutes late, so keep the two at least an hour apart.
+
+For every 10 minutes instead:
 
 Vercel's free plan runs crons once a day, so use an external scheduler:
 
