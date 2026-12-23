@@ -23,6 +23,23 @@ export const LABELS = [
 ] as const;
 export type Label = (typeof LABELS)[number];
 
+/**
+ * TWINT writes in the language set in its portal, and switched to English in
+ * December 2026. "Contact" has not been seen yet; the others are from a real
+ * email.
+ */
+const ENGLISH: Record<string, Label> = {
+  Amount: "Betrag",
+  "Transaction date": "Transaktionsdatum",
+  "Transaction no.": "Transaktions-Nr.",
+  "Name of store": "Name des Stores",
+  Contact: "Kontakt",
+  Message: "Nachricht",
+};
+
+const labelOf = (line: string): Label | undefined =>
+  LABELS.find((label) => label === line) ?? (Object.hasOwn(ENGLISH, line) ? ENGLISH[line] : undefined);
+
 export interface TwintNotification {
   externalId: string;
   amountCents: number;
@@ -82,15 +99,14 @@ export function htmlToLines(html: string): string[] {
  */
 function labelled(html: string): Partial<Record<Label, string[]>> {
   const out: Partial<Record<Label, string[]>> = {};
-  const isLabel = (line: string) => (LABELS as readonly string[]).includes(line);
   for (const cell of html.split(/<\/td>/i)) {
     const lines = htmlToLines(cell);
     for (let i = 0; i < lines.length; i += 1) {
-      const label = LABELS.find((l) => l === lines[i]);
+      const label = labelOf(lines[i]);
       if (!label || out[label]) continue;
       const value: string[] = [];
-      for (let j = i + 1; j < lines.length && !isLabel(lines[j]); j += 1) {
-        if (/^Kundeninformation$|^Die Kundin oder/i.test(lines[j])) break;
+      for (let j = i + 1; j < lines.length && !labelOf(lines[j]); j += 1) {
+        if (/^Kundeninformation$|^Die Kundin oder|^Customer information$|^The customer provided/i.test(lines[j])) break;
         value.push(lines[j]);
       }
       out[label] = value;

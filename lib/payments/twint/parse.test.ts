@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { SAMPLE_HTML, sampleHtml } from "./__fixtures__/notification";
+import { englishHtml, SAMPLE_HTML, sampleHtml } from "./__fixtures__/notification";
 import { parseAmount, parseNotification, parseTwintDate } from "./parse";
 
 /** A real notification from the mailbox, payer and message replaced. */
@@ -44,6 +44,24 @@ describe("parseNotification", () => {
         payerEmail: "anna@example.ch",
         payerPhone: "+41791234567",
         message: "Auto vermieten\nZH 513 925 W2",
+      },
+    });
+  });
+
+  it("reads the English email TWINT sends since December 2026", () => {
+    const html = englishHtml({ amount: "CHF 1’000.00", date: "23.12.2026, 12:43", name: ["Meier"], message: ["Miete", "Zh513925"] });
+    expect(parseNotification(html)).toEqual({
+      ok: true,
+      notification: {
+        externalId: "ce21e52e-2354-4f6d-a7d7-64a448f335f8",
+        amountCents: 100_000,
+        currency: "CHF",
+        paidAt: new Date("2026-12-23T11:43:00.000Z"),
+        storeName: "Zuriauto",
+        payerName: "Meier",
+        payerEmail: null,
+        payerPhone: null,
+        message: "Miete\nZh513925",
       },
     });
   });

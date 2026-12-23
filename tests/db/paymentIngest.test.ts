@@ -85,4 +85,15 @@ describe("ingestMail", () => {
     const issues = await prisma.paymentMailIssue.findMany({ orderBy: { createdAt: "asc" } });
     expect(issues.map((i) => i.reason)).toEqual(["UNSIGNED", "UNREADABLE"]);
   });
+
+  it("clears the trace of an email a later run can read", async () => {
+    const { org, deps } = await setup();
+    await ingestMail(deps, rawMail({ amount: "zweihundert" }, 8));
+    await ingestMail(deps, rawMail({ amount: "zweihundert" }, 9));
+
+    expect(await ingestMail(deps, rawMail({}, 8))).toBe("booked");
+
+    const open = await prisma.paymentMailIssue.findMany({ where: { organisationId: org.id, resolvedAt: null } });
+    expect(open.map((i) => i.messageKey)).toEqual(["<twint-9@twintpay.ch>"]);
+  });
 });

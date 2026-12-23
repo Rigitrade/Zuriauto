@@ -49,3 +49,20 @@ export function sampleHtml(overrides: Partial<SampleFields> = {}): string {
 }
 
 export const SAMPLE_HTML = sampleHtml();
+
+/** The same email as TWINT sends it in English since December 2026. */
+export function englishHtml(overrides: Partial<SampleFields> = {}): string {
+  const f = { ...SAMPLE, ...overrides };
+  return [
+    "<html><body><h2>Hello Zuriauto.ch</h2><p>You just received a successful transaction!</p><table>",
+    cell("Amount", [f.amount]),
+    cell("Transaction date", [f.date]),
+    cell("Transaction no.", [f.transaction]),
+    cell("Name of store", [f.store]),
+    "</table><h3>Customer information</h3>",
+    "<p>The customer provided the following information with this payment.</p><table>",
+    cell("Name", f.name),
+    cell("Message", f.message),
+    "</table><p>Please add the sender address no-reply@twintpay.ch to your contacts.</p></body></html>",
+  ].join("\n");
+}

@@ -136,6 +136,11 @@ export async function ingestMail(deps: IngestDeps, mail: RawMail): Promise<Inges
     return reading.outcome;
   }
   const n = reading.notification;
+  // Read at last, after a run that could not: nothing left for the office to do.
+  await client.paymentMailIssue.updateMany({
+    where: { organisationId, messageKey: reading.about.messageKey, resolvedAt: null },
+    data: { resolvedAt: new Date() },
+  });
 
   const seen = await client.payment.findUnique({
     where: { organisationId_externalId: { organisationId, externalId: n.externalId } },
