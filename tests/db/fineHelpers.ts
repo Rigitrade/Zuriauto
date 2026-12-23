@@ -78,7 +78,7 @@ export async function seedRental(
       type: "WEEKLY",
       startAt: options.signedAt.toISOString(),
       paymentMethod: "twint",
-      totalWeeks: 1,
+      totalWeeks: 8,
       weeklyAmountCents: 45_000,
       depositCents: 50_000,
     },

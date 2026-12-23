@@ -99,6 +99,16 @@ with `pnpm twint:peek` before going further.
 Running it twice is harmless: the second run counts every email as
 `duplicate`.
 
+## 4a. What books itself, and what the office confirms
+
+Since November 2026 TWINT passes on a typed name and the message, no email or
+phone. A payment books itself when the plate, the family name of the renter
+who has the car, and the exact amount of a due week agree. When somebody else
+paid, the site guesses the week (`lib/payments/guess.ts`), shows it under
+**Zahlungen → Zu prüfen** with **Bestätigen**, and emails the office once per
+payment. Each run first asks again about payments that waited for an unknown
+payer; one the office has undone is left alone.
+
 ## 4b. Emails nothing was booked from
 
 An email that claims to be from TWINT but is not signed by it, one whose

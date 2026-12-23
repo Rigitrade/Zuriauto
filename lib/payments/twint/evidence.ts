@@ -15,6 +15,7 @@ import { normalisePhone } from "@/lib/rental/phone";
 import { CLOSE_EVENTS, closedAtOf } from "../afterClose";
 import { OPEN_CHARGE, type Evidence, type OpenCharge, type PayerRental, type Reference } from "./decide";
 import type { TwintNotification } from "./parse";
+import { typedFamilyName } from "./payerName";
 import { printedPlate, weekOf } from "./signals";
 
 type Client = PrismaClient | Prisma.TransactionClient;
@@ -82,7 +83,11 @@ async function referenceOf(
  * office once confirmed this email or phone pays for them (a PayerAlias —
  * a friend, a partner, a second phone).
  */
-async function payerCustomers(client: Client, organisationId: string, n: TwintNotification): Promise<string[]> {
+async function payerCustomers(
+  client: Client,
+  organisationId: string,
+  n: Pick<TwintNotification, "payerEmail" | "payerPhone">
+): Promise<string[]> {
   const email = n.payerEmail?.toLowerCase() ?? null;
   const phoneKey = n.payerPhone ? normalisePhone(n.payerPhone) : null;
   if (!email && !phoneKey) return [];
@@ -153,7 +158,7 @@ async function payerRentalsOf(
 export async function gatherEvidence(
   client: Client,
   organisationId: string,
-  n: TwintNotification
+  n: Pick<TwintNotification, "amountCents" | "paidAt" | "message" | "payerName" | "payerEmail" | "payerPhone">
 ): Promise<Evidence> {
   const message = n.message ?? "";
   const organisation = await client.organisation.findUnique({
@@ -186,7 +191,15 @@ export async function gatherEvidence(
       })
     : [];
 
-  const payers = await payerCustomers(client, organisationId, n);
+  let payers = await payerCustomers(client, organisationId, n);
+  // No contact at all: the renter who has the car, if the payer typed their
+  // family name. A contact we do not know stays unknown, whatever the name.
+  let payerByName = false;
+  if (!n.payerEmail && !n.payerPhone && plate.status === "CONFIRMED" && holder?.ok) {
+    const renter = await client.customer.findUnique({ where: { id: holder.customerId }, select: { lastName: true } });
+    payerByName = Boolean(renter && typedFamilyName(renter.lastName, n.payerName));
+    if (payerByName) payers = [holder.customerId];
+  }
   const recentPayerRentals = payers.length
     ? await client.rental.findMany({
         where: { customerId: { in: payers }, status: { not: "CANCELLED" } },
@@ -211,6 +224,7 @@ export async function gatherEvidence(
     holder,
     holderOpenCharges,
     payerCustomerIds: payers,
+    payerByName,
     payerRentalIds: recentPayerRentals.map((r) => r.id),
     payerRentals,
   };

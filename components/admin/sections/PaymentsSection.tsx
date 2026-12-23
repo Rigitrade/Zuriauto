@@ -8,7 +8,7 @@ import { Panel } from "@/components/admin/parts/Panel";
 import { PaymentDetail } from "@/components/admin/parts/PaymentDetail";
 import { PaymentMailsPanel } from "@/components/admin/parts/PaymentMailsPanel";
 import { RentalAccountDialog, type AccountSubject } from "@/components/admin/parts/RentalAccountDialog";
-import { purposeText } from "@/components/admin/parts/paymentText";
+import { guessText, purposeText } from "@/components/admin/parts/paymentText";
 import { formatChf } from "@/lib/rental/money";
 import { zurichDay, zurichTime } from "@/components/admin/format";
 import type { OwedRow } from "@/lib/payments/account";
@@ -54,6 +54,15 @@ export function PaymentsSection() {
   useEffect(() => {
     void load();
   }, [load]);
+
+  /** Books a waiting payment to the week the site guessed. */
+  const confirmGuess = async (row: PaymentRow) => {
+    if (!row.guess) return;
+    const body = { action: "book", rentalId: row.guess.rentalId, chargeId: row.guess.chargeId };
+    await write(`/api/admin/payments/${row.id}/actions/`, { method: "POST", body: JSON.stringify(body) });
+    // Also after a refusal: the week may have been paid meanwhile.
+    await load();
+  };
 
   const go = (next: { tab?: Tab; payment?: string | null }) => {
     const query = new URLSearchParams({ tab: next.tab ?? tab });
@@ -236,11 +245,11 @@ export function PaymentsSection() {
             {rows && rows.length === 0 && <p className="px-4 py-6 text-sm text-[var(--admin-muted)]">{P.empty}</p>}
             <ul className="divide-y divide-[var(--admin-rule)]">
               {(rows ?? []).map((row) => (
-                <li key={row.id}>
+                <li key={row.id} className="hover:bg-[var(--admin-sunk)]">
                   <button
                     type="button"
                     onClick={() => go({ payment: row.id })}
-                    className="flex w-full flex-wrap items-baseline justify-between gap-2 px-4 py-3 text-left hover:bg-[var(--admin-sunk)]"
+                    className="flex w-full flex-wrap items-baseline justify-between gap-2 px-4 py-3 text-left"
                   >
                     <span className="min-w-0">
                       <span className="font-medium">CHF {formatChf(row.amountCents)}</span>
@@ -263,6 +272,19 @@ export function PaymentsSection() {
                       )}
                     </span>
                   </button>
+                  {row.guess && (
+                    <div className="flex flex-wrap items-center justify-between gap-2 px-4 pb-3 text-sm">
+                      <span>{guessText(row.guess, P)}</span>
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => confirmGuess(row)}
+                        className="inline-flex h-9 items-center rounded-md bg-[var(--admin-accent)] px-4 text-sm text-[var(--admin-accent-ink)] disabled:opacity-50"
+                      >
+                        {P.confirmGuess}
+                      </button>
+                    </div>
+                  )}
                 </li>
               ))}
             </ul>

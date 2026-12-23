@@ -7,7 +7,10 @@
  *                              amount is exactly that week's;
  *   holder + payer + amount    whoever had the named car at that moment is
  *                              the customer whose email or phone paid, and
- *                              owes exactly this amount.
+ *                              owes exactly this amount;
+ *   holder + family name       the same, when TWINT passed on no email or
+ *     + amount                 phone: the payer typed the renter's family
+ *                              name (payerName.ts).
  *
  * Everything else waits, with the reason and the rentals to choose from.
  * Pure: the database work is in evidence.ts, so every rule is a table test.
@@ -97,6 +100,8 @@ export interface Evidence {
   holderOpenCharges: OpenCharge[];
   /** Customers whose email or phone is the payer's. */
   payerCustomerIds: string[];
+  /** The payer is known only by the family name they typed. */
+  payerByName?: boolean;
   /** Those customers' recent rentals, offered to the office. */
   payerRentalIds: string[];
   /** Those customers' rentals of the named car; empty without a confirmed plate. */
@@ -111,7 +116,13 @@ export type Decision =
       chargeId: string | null;
       /** The part of the amount that is the deposit; 0 for a week alone. */
       depositCents: number;
-      matchedBy: "reference+amount" | "holder+payer+amount" | "payer+plate+amount" | "payer+plate+deposit";
+      matchedBy:
+        | "reference+amount"
+        | "holder+payer+amount"
+        | "payer+plate+amount"
+        | "payer+plate+deposit"
+        | "holder+name+amount"
+        | "holder+name+deposit";
       candidates: string[];
     }
   | { status: "NEEDS_REVIEW"; reason: PaymentReviewReason; rentalId: string | null; candidates: string[] };
@@ -196,6 +207,13 @@ function payerLed(e: Evidence, review: Review): Decision | null {
 }
 
 export function decidePayment(e: Evidence): Decision {
+  const decision = decide(e);
+  if (!e.payerByName || decision.status !== "BOOKED" || decision.matchedBy === "reference+amount") return decision;
+  // Says in the timeline that a typed name, not a known contact, booked it.
+  return { ...decision, matchedBy: decision.depositCents > 0 ? "holder+name+deposit" : "holder+name+amount" };
+}
+
+function decide(e: Evidence): Decision {
   const review = (reason: PaymentReviewReason, rentalId: string | null, candidates: string[]): Decision => ({
     status: "NEEDS_REVIEW",
     reason,

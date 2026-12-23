@@ -4,6 +4,7 @@
 
 import type { PrismaClient } from "@/generated/prisma/client";
 import { purposeOf, type PaymentPurpose } from "./account";
+import { paymentGuesses, type PaymentGuess } from "./guess";
 import { OPEN_CHARGE } from "./twint/decide";
 
 export type PaymentTab = "review" | "booked" | "all";
@@ -33,6 +34,8 @@ export interface PaymentRow {
   depositCents: number;
   /** What a booked payment paid ("Wofür"); null while it waits or was ignored. */
   purpose: PaymentPurpose | null;
+  /** What a waiting payment probably paid; the office confirms it. */
+  guess: PaymentGuess | null;
 }
 
 const rowInclude = {
@@ -51,6 +54,7 @@ export async function paymentList(
     take: 200,
     include: rowInclude,
   });
+  const guesses = tab === "booked" ? new Map<string, PaymentGuess>() : await paymentGuesses(client, organisationId);
   return payments.map((p) => ({
     id: p.id,
     rentalId: p.rentalId,
@@ -66,6 +70,7 @@ export async function paymentList(
     method: p.method,
     depositCents: p.depositCents,
     purpose: purposeOf(p, p.charge?.weekNumber ?? null),
+    guess: guesses.get(p.id) ?? null,
   }));
 }
 
@@ -201,6 +206,7 @@ export async function paymentDetail(client: PrismaClient, id: string): Promise<P
     method: p.method,
     depositCents: p.depositCents,
     purpose: purposeOf(p, p.charge?.weekNumber ?? null),
+    guess: p.status === "NEEDS_REVIEW" ? ((await paymentGuesses(client, p.organisationId)).get(p.id) ?? null) : null,
     externalId: p.externalId,
     payerEmail: p.payerEmail,
     payerPhone: p.payerPhone,

@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { useAdmin } from "@/components/admin/shell/AdminContext";
 import { Panel } from "@/components/admin/parts/Panel";
 import { RentalAccountDialog, type AccountSubject } from "@/components/admin/parts/RentalAccountDialog";
-import { purposeText } from "./paymentText";
+import { guessText, purposeText } from "./paymentText";
 import { zurichTime } from "@/components/admin/format";
 import { formatChf } from "@/lib/rental/money";
 import type { PaymentDetailData } from "@/lib/payments/queries";
@@ -37,9 +37,12 @@ export function PaymentDetail({
     if (!response.ok) return;
     const data: PaymentDetailData = await response.json();
     setDetail(data);
-    const first = data.choices.find((c) => c.isCandidate) ?? data.choices[0];
+    const guessed = data.choices.find((c) => c.rentalId === data.guess?.rentalId);
+    const first = guessed ?? data.choices.find((c) => c.isCandidate) ?? data.choices[0];
     setRentalId(first?.rentalId ?? "");
-    setOptionKey(fitting(bookOptions(first, L.payments), data.amountCents));
+    setOptionKey(
+      guessed && data.guess ? `week:${data.guess.chargeId}` : fitting(bookOptions(first, L.payments), data.amountCents)
+    );
     setRemember(Boolean(data.payerEmail || data.payerPhone));
   }, [paymentId, L.payments]);
 
@@ -87,7 +90,10 @@ export function PaymentDetail({
           {reason && (
             <>
               <dt className="text-[var(--admin-muted)]">{P.why}</dt>
-              <dd className="text-[var(--admin-crit)]">{reason}</dd>
+              <dd>
+                <span className="text-[var(--admin-crit)]">{reason}</span>
+                {detail.guess && <span className="block">{guessText(detail.guess, P)}</span>}
+              </dd>
             </>
           )}
           {detail.renterName && (
