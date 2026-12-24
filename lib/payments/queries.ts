@@ -2,9 +2,10 @@
  * What the payments screen reads. Shapes are plain JSON for the client.
  */
 
-import type { PrismaClient } from "@/generated/prisma/client";
+import type { Prisma, PrismaClient } from "@/generated/prisma/client";
 import { purposeOf, weeksOf, type PaymentPurpose } from "./account";
 import { paymentGuesses, type PaymentGuess } from "./guess";
+import { zurichMonth } from "./health";
 import { OPEN_CHARGE } from "./twint/decide";
 
 export type PaymentTab = "review" | "booked" | "all" | "history";
@@ -62,6 +63,37 @@ export async function paymentList(
     include: rowInclude,
   });
   const guesses = tab === "booked" ? new Map<string, PaymentGuess>() : await paymentGuesses(client, organisationId);
+  return paymentRows(client, payments, guesses);
+}
+
+/**
+ * Every TWINT payment of one Zurich month ("2026-12"), newest first, whatever
+ * became of it: the lines behind that month's total in `paymentHealth`.
+ */
+export async function paymentsOfMonth(
+  client: PrismaClient,
+  organisationId: string,
+  month: string
+): Promise<PaymentRow[]> {
+  const [year, number] = month.split("-").map(Number);
+  // A day wider than the month in UTC, then cut by the Zurich calendar.
+  const near = await client.payment.findMany({
+    where: {
+      organisationId,
+      method: "TWINT",
+      paidAt: { gte: new Date(Date.UTC(year, number - 1, 0)), lt: new Date(Date.UTC(year, number, 2)) },
+    },
+    orderBy: { paidAt: "desc" },
+    include: rowInclude,
+  });
+  return paymentRows(client, near.filter((p) => zurichMonth(p.paidAt) === month), new Map());
+}
+
+async function paymentRows(
+  client: PrismaClient,
+  payments: Prisma.PaymentGetPayload<{ include: typeof rowInclude }>[],
+  guesses: Map<string, PaymentGuess>
+): Promise<PaymentRow[]> {
   const numbers = await weekNumbersOf(client, payments);
   return payments.map((p) => ({
     id: p.id,

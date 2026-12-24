@@ -11,6 +11,9 @@ export function weekSpan(dueDate: string): string {
   return `${two(d)}.${two(m)}.–${two(end.getUTCDate())}.${two(end.getUTCMonth() + 1)}.`;
 }
 
+/** "2026-12" as "12.2026". */
+export const monthName = (month: string) => month.split("-").reverse().join(".");
+
 /** A payment from before the system, kept to look up and nothing else. */
 export const isHistory = (row: Pick<PaymentRow, "status" | "reviewReason">) =>
   row.status === "IGNORED" && row.reviewReason === "BEFORE_CUTOVER";

@@ -37,7 +37,10 @@ export async function paymentProblems(
   return { lastReadAt: lastRead?.at.toISOString() ?? null, problems };
 }
 
-const zurichMonth = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Zurich", year: "numeric", month: "2-digit" });
+const zurichYearMonth = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Zurich", year: "numeric", month: "2-digit" });
+
+/** "2026-12", by the calendar in Zurich. */
+export const zurichMonth = (at: Date): string => zurichYearMonth.format(at).slice(0, 7);
 
 export async function paymentHealth(client: PrismaClient, organisationId: string, now: Date): Promise<PaymentHealth> {
   const [state, payments] = await Promise.all([
@@ -47,7 +50,7 @@ export async function paymentHealth(client: PrismaClient, organisationId: string
   ]);
   const months = new Map<string, { month: string; count: number; amountCents: number }>();
   for (const p of payments) {
-    const month = zurichMonth.format(p.paidAt).slice(0, 7);
+    const month = zurichMonth(p.paidAt);
     const row = months.get(month) ?? { month, count: 0, amountCents: 0 };
     row.count += 1;
     row.amountCents += p.amountCents;

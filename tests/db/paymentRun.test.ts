@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { prisma } from "@/lib/db";
 import { paymentHealth, paymentProblems } from "@/lib/payments/health";
+import { paymentsOfMonth } from "@/lib/payments/queries";
 import { runPayments, type PaymentRunDeps } from "@/lib/payments/run";
 import type { LifecycleMailConfig } from "@/lib/rental/lifecycleMail";
 import { seedOrganisation, seedRental } from "./fineHelpers";
@@ -76,5 +77,10 @@ describe("the monthly totals", () => {
       { month: "2026-06", count: 2, amountCents: 20_000 },
       { month: "2026-05", count: 1, amountCents: 10_000 },
     ]);
+    // The lines behind each total, and nobody else's.
+    const lines = async (org: string, month: string) => (await paymentsOfMonth(prisma, org, month)).map((p) => p.paidAt);
+    expect(await lines(orgId, "2026-06")).toEqual(["2026-06-10T10:00:00.000Z", "2026-05-31T23:30:00.000Z"]);
+    expect(await lines(orgId, "2026-05")).toEqual(["2026-05-02T10:00:00.000Z"]);
+    expect(await lines("another-company", "2026-06")).toEqual([]);
   });
 });
