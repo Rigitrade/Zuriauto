@@ -1369,8 +1369,7 @@ model Payment {
   message     String?
   method       PaymentMethod @default(TWINT)
   /// The part of the amount that is the deposit. Deposit received = the sum
-  /// over the rental's BOOKED payments. A payment pays at most the deposit and
-  /// one week.
+  /// over the rental's BOOKED payments.
   depositCents Int           @default(0)
   /// The office's note on a payment it recorded by hand.
   note         String?
@@ -1384,6 +1383,8 @@ model Payment {
 
   rentalId String?
   chargeId String?
+  /// The further weeks one payment paid, after `chargeId`.
+  extraChargeIds String[] @default([])
   /// The IMAP UID it was read from, for finding the email again.
   mailUid  Int?
 

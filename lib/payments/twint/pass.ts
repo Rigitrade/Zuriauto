@@ -22,6 +22,7 @@ export async function twintPaymentPass(deps: {
     unsigned: 0,
     unreadable: 0,
     "other-store": 0,
+    history: 0,
     failed: 0,
   };
   for (const mail of await deps.fetchMails()) {

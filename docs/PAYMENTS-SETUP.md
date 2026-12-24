@@ -109,6 +109,11 @@ paid, the site guesses the week (`lib/payments/guess.ts`), shows it under
 payment. Each run first asks again about payments that waited for an unknown
 payer; one the office has undone is left alone.
 
+**Zu prüfen** groups the waiting payments by renter. The office ticks the weeks
+a payment paid — one or several (`Payment.chargeId` and `extraChargeIds`) —
+and confirms. **Früher** holds the TWINT payments from before 05.11.2026: status
+IGNORED with reason BEFORE_CUTOVER, booked to nothing.
+
 ## 4b. Emails nothing was booked from
 
 An email that claims to be from TWINT but is not signed by it, one whose

@@ -6,24 +6,26 @@ import { Wallet } from "lucide-react";
 import { useAdmin } from "@/components/admin/shell/AdminContext";
 import { Panel } from "@/components/admin/parts/Panel";
 import { PaymentDetail } from "@/components/admin/parts/PaymentDetail";
+import { PaymentReviewBoard } from "@/components/admin/parts/PaymentReviewBoard";
 import { PaymentMailsPanel } from "@/components/admin/parts/PaymentMailsPanel";
 import { RentalAccountDialog, type AccountSubject } from "@/components/admin/parts/RentalAccountDialog";
-import { guessText, purposeText } from "@/components/admin/parts/paymentText";
+import { isHistory, purposeText } from "@/components/admin/parts/paymentText";
 import { formatChf } from "@/lib/rental/money";
 import { zurichDay, zurichTime } from "@/components/admin/format";
 import type { OwedRow } from "@/lib/payments/account";
 import type { PaymentMailIssueRow, PaymentRow } from "@/lib/payments/queries";
+import type { ReviewGroup } from "@/lib/payments/review";
 
 /**
  * The finance page. "Offene Beträge": who still owes money, each rental's
  * account one click away (record cash, waive a week, reopen one). "E-Mails":
  * what the daily run will write about payments, and every payment email sent,
- * with the wrong ones to answer. Then the TWINT payments: what booked itself,
- * and what waits for one click. Opens on "Offene Beträge".
+ * with the wrong ones to answer. Then the TWINT payments: what waits,
+ * renter by renter; what is booked; and those from before the system. Opens on "Offene Beträge".
  */
 
-type Tab = "owed" | "mails" | "review" | "booked" | "all";
-const TABS: Tab[] = ["owed", "mails", "review", "booked", "all"];
+type Tab = "owed" | "mails" | "review" | "booked" | "all" | "history";
+const TABS: Tab[] = ["owed", "mails", "review", "booked", "all", "history"];
 
 export function PaymentsSection() {
   const { L, reload, write, busy } = useAdmin();
@@ -33,6 +35,7 @@ export function PaymentsSection() {
   const tab = (TABS.includes(params.get("tab") as Tab) ? params.get("tab") : "owed") as Tab;
   const paymentId = params.get("payment");
   const [rows, setRows] = useState<PaymentRow[] | null>(null);
+  const [groups, setGroups] = useState<ReviewGroup[] | null>(null);
   const [owed, setOwed] = useState<OwedRow[] | null>(null);
   const [issues, setIssues] = useState<PaymentMailIssueRow[]>([]);
   const [accountFor, setAccountFor] = useState<AccountSubject | null>(null);
@@ -43,6 +46,7 @@ export function PaymentsSection() {
     if (response.ok) {
       const body = await response.json();
       setRows(body.payments);
+      setGroups(body.groups);
       setIssues(body.issues ?? []);
     }
     if (tab === "owed") {
@@ -54,15 +58,6 @@ export function PaymentsSection() {
   useEffect(() => {
     void load();
   }, [load]);
-
-  /** Books a waiting payment to the week the site guessed. */
-  const confirmGuess = async (row: PaymentRow) => {
-    if (!row.guess) return;
-    const body = { action: "book", rentalId: row.guess.rentalId, chargeId: row.guess.chargeId };
-    await write(`/api/admin/payments/${row.id}/actions/`, { method: "POST", body: JSON.stringify(body) });
-    // Also after a refusal: the week may have been paid meanwhile.
-    await load();
-  };
 
   const go = (next: { tab?: Tab; payment?: string | null }) => {
     const query = new URLSearchParams({ tab: next.tab ?? tab });
@@ -89,6 +84,7 @@ export function PaymentsSection() {
     ["review", P.tabReview],
     ["booked", P.tabBooked],
     ["all", P.tabAll],
+    ["history", P.tabHistory],
   ];
   const reason = (key: string | null) => (key ? ((P as Record<string, string>)[`reason${key}`] ?? key) : "");
   const chip = "ml-1.5 rounded px-1.5 py-0.5 text-[0.6875rem] font-medium";
@@ -240,8 +236,13 @@ export function PaymentsSection() {
               ))}
             </ul>
           </>
+        ) : tab === "review" ? (
+          groups && <PaymentReviewBoard groups={groups} onOpen={(id) => go({ payment: id })} onOpenAccount={setAccountFor} onChanged={load} />
         ) : (
           <>
+            {tab === "history" && (
+              <p className="border-b border-[var(--admin-rule)] px-4 py-3 text-sm text-[var(--admin-muted)]">{P.historyIntro}</p>
+            )}
             {rows && rows.length === 0 && <p className="px-4 py-6 text-sm text-[var(--admin-muted)]">{P.empty}</p>}
             <ul className="divide-y divide-[var(--admin-rule)]">
               {(rows ?? []).map((row) => (
@@ -266,25 +267,12 @@ export function PaymentsSection() {
                         <span className="text-[var(--admin-crit)]">{reason(row.reviewReason)}</span>
                       ) : (
                         <span className="text-[var(--admin-muted)]">
-                          {[row.renterName, row.plate, purposeText(row, P)].filter(Boolean).join(" · ") ||
+                          {isHistory(row) ? P.historyStatus : [row.renterName, row.plate, purposeText(row, P)].filter(Boolean).join(" · ") ||
                             ((P as Record<string, string>)[`status${row.status}`] ?? row.status)}
                         </span>
                       )}
                     </span>
                   </button>
-                  {row.guess && (
-                    <div className="flex flex-wrap items-center justify-between gap-2 px-4 pb-3 text-sm">
-                      <span>{guessText(row.guess, P)}</span>
-                      <button
-                        type="button"
-                        disabled={busy}
-                        onClick={() => confirmGuess(row)}
-                        className="inline-flex h-9 items-center rounded-md bg-[var(--admin-accent)] px-4 text-sm text-[var(--admin-accent-ink)] disabled:opacity-50"
-                      >
-                        {P.confirmGuess}
-                      </button>
-                    </div>
-                  )}
                 </li>
               ))}
             </ul>

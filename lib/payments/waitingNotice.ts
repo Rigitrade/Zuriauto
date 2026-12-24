@@ -43,7 +43,7 @@ export function waitingPaymentsMail(payments: WaitingPayment[], baseUrl: string)
         `- CHF ${formatChf(p.amountCents)} am ${day.format(p.paidAt)}, bezahlt von «${p.payerName ?? "—"}»`,
         `  Nachricht: ${(p.message ?? "—").replace(/\s+/g, " ")}`,
         p.guess
-          ? `  Vermutung: ${p.guess.renterName}, ${p.guess.plate}, Woche ${p.guess.weekNumber}`
+          ? `  Vermutung: ${p.guess.renterName}, ${p.guess.plate}, Woche ${p.guess.weekNumbers.join(", ")}`
           : `  Grund: ${P[`reason${p.reviewReason}`] ?? p.reviewReason ?? "—"}`,
         `  ${base}/admin/payments/?tab=review&payment=${p.id}`,
         "",

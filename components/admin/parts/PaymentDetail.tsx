@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { useAdmin } from "@/components/admin/shell/AdminContext";
 import { Panel } from "@/components/admin/parts/Panel";
 import { RentalAccountDialog, type AccountSubject } from "@/components/admin/parts/RentalAccountDialog";
-import { guessText, purposeText } from "./paymentText";
+import { guessText, isHistory, purposeText, weekSpan } from "./paymentText";
 import { zurichTime } from "@/components/admin/format";
 import { formatChf } from "@/lib/rental/money";
 import type { PaymentDetailData } from "@/lib/payments/queries";
@@ -26,6 +26,8 @@ export function PaymentDetail({
   const [detail, setDetail] = useState<PaymentDetailData | null>(null);
   const [rentalId, setRentalId] = useState<string>("");
   const [optionKey, setOptionKey] = useState<string>("credit");
+  /** Further weeks the same payment paid, besides the one chosen. */
+  const [extra, setExtra] = useState<string[]>([]);
   /** "Zahler merken": on by default when TWINT passed on an email or phone. */
   const [remember, setRemember] = useState(false);
   const [note, setNote] = useState("");
@@ -43,6 +45,7 @@ export function PaymentDetail({
     setOptionKey(
       guessed && data.guess ? `week:${data.guess.chargeId}` : fitting(bookOptions(first, L.payments), data.amountCents)
     );
+    setExtra(guessed && data.guess ? data.guess.extraChargeIds : []);
     setRemember(Boolean(data.payerEmail || data.payerPhone));
   }, [paymentId, L.payments]);
 
@@ -55,10 +58,18 @@ export function PaymentDetail({
   const options = bookOptions(choice, P);
   // Empty when the amount fits more than one option: the office chooses.
   const option = optionKey ? options.find((o) => o.key === optionKey) : undefined;
-  const amountWarning =
-    option && option.expectedCents !== null && option.expectedCents !== detail.amountCents
-      ? P.amountWarn.replace("{a}", formatChf(detail.amountCents)).replace("{b}", formatChf(option.expectedCents))
+  const more = option?.chargeId ? (choice?.openCharges ?? []).filter((c) => c.id !== option.chargeId) : [];
+  const extraWeeks = more.filter((c) => extra.includes(c.id));
+  const expected =
+    option && option.expectedCents !== null
+      ? extraWeeks.reduce((sum, c) => sum + c.amountCents, option.expectedCents)
       : null;
+  const amountWarning =
+    expected !== null && expected !== detail.amountCents
+      ? P.amountWarn.replace("{a}", formatChf(detail.amountCents)).replace("{b}", formatChf(expected))
+      : null;
+  // One week may be booked with a warning; several must be paid in full.
+  const tooMuch = extraWeeks.length > 0 && expected !== null && expected > detail.amountCents;
   const act = async (body: unknown) => {
     if (await write(`/api/admin/payments/${paymentId}/actions/`, { method: "POST", body: JSON.stringify(body) })) {
       await load();
@@ -80,7 +91,7 @@ export function PaymentDetail({
 
       <Panel
         title={`CHF ${formatChf(detail.amountCents)} · ${zurichTime(detail.paidAt)}`}
-        meta={(P as Record<string, string>)[`status${detail.status}`] ?? detail.status}
+        meta={isHistory(detail) ? P.historyStatus : ((P as Record<string, string>)[`status${detail.status}`] ?? detail.status)}
       >
         <dl className="grid grid-cols-[max-content_1fr] gap-x-4 gap-y-1.5 px-4 py-3 text-sm">
           <dt className="text-[var(--admin-muted)]">{P.payer}</dt>
@@ -128,6 +139,7 @@ export function PaymentDetail({
                 value={rentalId}
                 onChange={(e) => {
                   setRentalId(e.target.value);
+                  setExtra([]);
                   const next = detail.choices.find((c) => c.rentalId === e.target.value);
                   setOptionKey(fitting(bookOptions(next, P), detail.amountCents));
                 }}
@@ -164,6 +176,26 @@ export function PaymentDetail({
                 ))}
               </select>
             </label>
+            {more.length > 0 && (
+              <fieldset className="text-sm sm:col-span-2">
+                <legend className="mb-1">{P.moreWeeks}</legend>
+                <div className="flex flex-wrap gap-x-4 gap-y-1">
+                  {more.map((c) => (
+                    <label key={c.id} className="inline-flex items-center gap-2 tabular-nums">
+                      <input
+                        type="checkbox"
+                        checked={extra.includes(c.id)}
+                        onChange={(e) => setExtra(e.target.checked ? [...extra, c.id] : extra.filter((id) => id !== c.id))}
+                      />
+                      {c.weekNumber === 0
+                        ? P.purposeReturnBalance
+                        : `${P.purposeWeek.replace("{n}", String(c.weekNumber))} · ${weekSpan(c.dueDate)}`}{" "}
+                      · CHF {formatChf(c.amountCents)}
+                    </label>
+                  ))}
+                </div>
+              </fieldset>
+            )}
             {amountWarning && <p className="text-xs text-[var(--admin-attn)] sm:col-span-2">{amountWarning}</p>}
             {(detail.payerEmail || detail.payerPhone) && (
               <label className="flex items-start gap-2 text-sm sm:col-span-2">
@@ -175,12 +207,13 @@ export function PaymentDetail({
           <div className="flex flex-wrap items-end gap-2 border-t border-[var(--admin-rule)] px-4 py-3">
             <button
               type="button"
-              disabled={busy || !rentalId || !option}
+              disabled={busy || !rentalId || !option || tooMuch}
               onClick={() =>
                 act({
                   action: "book",
                   rentalId,
                   chargeId: option?.chargeId ?? null,
+                  extraChargeIds: extraWeeks.map((c) => c.id),
                   depositCents: option?.depositCents ?? 0,
                   rememberPayer: remember,
                 })
@@ -207,7 +240,7 @@ export function PaymentDetail({
         </Panel>
       )}
 
-      {detail.status !== "NEEDS_REVIEW" && (
+      {detail.status !== "NEEDS_REVIEW" && !isHistory(detail) && (
         <button
           type="button"
           disabled={busy}
