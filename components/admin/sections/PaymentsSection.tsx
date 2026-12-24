@@ -6,6 +6,7 @@ import { Wallet } from "lucide-react";
 import { useAdmin } from "@/components/admin/shell/AdminContext";
 import { Panel } from "@/components/admin/parts/Panel";
 import { PaymentDetail } from "@/components/admin/parts/PaymentDetail";
+import { PaymentHealthPanel } from "@/components/admin/parts/PaymentHealthPanel";
 import { PaymentReviewBoard } from "@/components/admin/parts/PaymentReviewBoard";
 import { PaymentMailsPanel } from "@/components/admin/parts/PaymentMailsPanel";
 import { RentalAccountDialog, type AccountSubject } from "@/components/admin/parts/RentalAccountDialog";
@@ -14,6 +15,7 @@ import { formatChf } from "@/lib/rental/money";
 import { zurichDay, zurichTime } from "@/components/admin/format";
 import type { OwedRow } from "@/lib/payments/account";
 import type { PaymentMailIssueRow, PaymentRow } from "@/lib/payments/queries";
+import type { PaymentHealth } from "@/lib/payments/health";
 import type { ReviewGroup } from "@/lib/payments/review";
 
 /**
@@ -36,6 +38,7 @@ export function PaymentsSection() {
   const paymentId = params.get("payment");
   const [rows, setRows] = useState<PaymentRow[] | null>(null);
   const [groups, setGroups] = useState<ReviewGroup[] | null>(null);
+  const [health, setHealth] = useState<PaymentHealth | null>(null);
   const [owed, setOwed] = useState<OwedRow[] | null>(null);
   const [issues, setIssues] = useState<PaymentMailIssueRow[]>([]);
   const [accountFor, setAccountFor] = useState<AccountSubject | null>(null);
@@ -47,6 +50,7 @@ export function PaymentsSection() {
       const body = await response.json();
       setRows(body.payments);
       setGroups(body.groups);
+      setHealth(body.health ?? null);
       setIssues(body.issues ?? []);
     }
     if (tab === "owed") {
@@ -106,6 +110,8 @@ export function PaymentsSection() {
         <h1 className="text-xl font-semibold tracking-tight">{P.heading}</h1>
         <p className="mt-1 text-sm text-[var(--admin-muted)]">{P.intro}</p>
       </header>
+
+      {health && <PaymentHealthPanel health={health} onChecked={load} />}
 
       {/* Above the payments: a forged notification or a layout TWINT changed
           is the one thing here that can mean money is arriving unseen. */}

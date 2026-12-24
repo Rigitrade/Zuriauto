@@ -105,6 +105,9 @@ export const CASES: Record<string, Partial<Record<Method, Case>>> = {
     POST: { params: (a) => ({ id: a.paymentId }), body: () => ({ action: "ignore", note: "Not ours" }) },
   },
   "payments/[id]": { GET: { params: (a) => ({ id: a.paymentId }) } },
+  // Only the site's own company has a TWINT mailbox; without one configured
+  // the owner gets "not-configured".
+  "payments/check": { POST: { body: () => ({}) } },
   "payments/issues/[id]/resolve": { POST: { params: (a) => ({ id: a.mailIssueId }), body: () => ({}) } },
   "payments/mails/[id]/review": {
     POST: { params: (a) => ({ id: a.notificationId }), body: () => ({ action: "dismiss" }) },

@@ -122,6 +122,23 @@ once under **Zahlungen → TWINT-Mails ohne Buchung** and counted on the
 Overview until somebody marks it **Erledigt**. Several "Nicht lesbar" at once
 usually means TWINT changed its email: send one to the developer.
 
+## 4c. Is every payment read?
+
+The job reads every folder of the mailbox except Sent and Drafts, spam and
+trash included. Each run is stored in `PaymentRun` (`lib/payments/run.ts`).
+The Overview and **Zahlungen** warn (`lib/payments/health.ts`) when the mailbox
+could not be read, no run was made for 18 hours, an email broke while it was
+stored, or the site cannot log in to send email. When only the mailbox fails,
+the office also gets one email a day about it.
+
+**Jetzt prüfen** on the payments page runs the job at once. **Monatskontrolle**
+there gives the number and total of TWINT payments per month: compare it with
+the TWINT portal once a month. It is the only check that also catches a
+payment TWINT never sent an email about.
+
+After changing the mailbox password, update `TWINT_IMAP_PASS` (and
+`SMTP_PASS` for the sending account), redeploy, and click **Jetzt prüfen**.
+
 ## 5. The first week
 
 Open **Zahlungen** daily. Note how many payments booked themselves and why
