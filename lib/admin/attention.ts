@@ -12,6 +12,8 @@ import type { Rental, UnsentContract } from "@/components/admin/types";
  *
  * Three sources, in a fixed order of consequence:
  *
+ *   0. problem  TWINT payments are not read, or no email can be sent: first,
+ *               because everything below may then be wrong or incomplete.
  *   1. return   a renter has handed the car back and nobody has confirmed it.
  *               The car stays `rented` until somebody does, so this is the
  *               only item that is actively costing the business a vehicle.
@@ -31,11 +33,13 @@ export interface AttentionSource {
   fineAttention?: { review: number; proof: number; overdue: number };
   /** Absent before the payments feature, and treated as nothing waiting. */
   paymentReview?: number;
+  /** From lib/payments/health.ts; absent before it. */
+  paymentProblems?: string[];
   /** Rentals in "Offene Beträge"; absent before the rental account. */
   openBalances?: number;
 }
 
-export type AttentionKind = "return" | "ending" | "mail" | "fine" | "payment" | "balance";
+export type AttentionKind = "return" | "ending" | "mail" | "fine" | "payment" | "balance" | "problem";
 
 export interface AttentionItem {
   kind: AttentionKind;
@@ -50,6 +54,8 @@ export interface AttentionItem {
   carModel?: string;
   /** The moment the row is about — returned at, or due at. */
   at?: string;
+  /** Which problem ("CANNOT_SEND"). */
+  problem?: string;
   /** How many fines the row stands for. */
   count?: number;
 }
@@ -122,5 +128,12 @@ export function attentionItems(
   const balance: AttentionItem[] =
     balanceCount > 0 ? [{ kind: "balance", key: "balance:owed", customerName: "", count: balanceCount }] : [];
 
-  return [...returns, ...endings, ...mail, ...fine, ...payment, ...balance];
+  const problems: AttentionItem[] = (source.paymentProblems ?? []).map((problem) => ({
+    kind: "problem",
+    key: `problem:${problem}`,
+    customerName: "",
+    problem,
+  }));
+
+  return [...problems, ...returns, ...endings, ...mail, ...fine, ...payment, ...balance];
 }

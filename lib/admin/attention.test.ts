@@ -172,6 +172,8 @@ describe("attentionItems — payments", () => {
   });
 
   it("adds nothing when no payment waits", () => {
+    const broken = attentionItems({ rentals: [], paymentReview: 1, paymentProblems: ["CANNOT_SEND"] }, new Date("2026-10-12T08:00:00Z"));
+    expect(broken.map((i) => i.kind)).toEqual(["problem", "payment"]);
     expect(attentionItems({ rentals: [], paymentReview: 0 }, new Date("2026-10-12T08:00:00Z"))).toEqual([]);
   });
 

@@ -1459,6 +1459,22 @@ enum PaymentMailIssueReason {
 ///
 /// No relation to Organisation, like the other audit tables: it lists in
 /// tests/db/setup.ts by name.
+/// One run of the payments job (lib/payments/run.ts). What the warnings on the
+/// Overview are read from (lib/payments/health.ts); kept 90 days.
+model PaymentRun {
+  id             String   @id @default(cuid())
+  organisationId String
+  at             DateTime @default(now())
+  /// Why TWINT's mailbox could not be read; null when it was.
+  readError      String?
+  /// Why the site cannot send email; null when it can.
+  mailError      String?
+  /// Emails that were found but broke while being stored; the next run retries.
+  failedMails    Int      @default(0)
+
+  @@index([organisationId, at])
+}
+
 model PaymentMailIssue {
   id             String @id @default(cuid())
   organisationId String

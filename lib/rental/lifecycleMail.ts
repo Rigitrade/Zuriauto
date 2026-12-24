@@ -85,6 +85,27 @@ export async function sendMail(
   });
 }
 
+/** Whether the mail server lets the site in: null, or what it answered. */
+export async function mailLoginError(config: LifecycleMailConfig): Promise<string | null> {
+  const transport = nodemailer.createTransport({
+    host: config.host,
+    port: config.port,
+    secure: config.port === 465,
+    auth: { user: config.user, pass: config.pass },
+    connectionTimeout: 8_000,
+    greetingTimeout: 8_000,
+    socketTimeout: 8_000,
+  });
+  try {
+    await transport.verify();
+    return null;
+  } catch (error) {
+    return String(error).slice(0, 300);
+  } finally {
+    transport.close();
+  }
+}
+
 /** `18.08.2026, 10:00` — how Switzerland writes it. */
 export function formatZurich(at: Date): string {
   return at.toLocaleString("de-CH", {

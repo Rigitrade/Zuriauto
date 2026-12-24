@@ -9,6 +9,7 @@ import { VIEW_COOKIE, viewCookieFrom, viewCookieOptions } from "@/lib/admin/view
 import { fineAttentionCounts } from "@/lib/fines/queries";
 import { openBalances } from "@/lib/payments/account";
 import { paymentReviewCount } from "@/lib/payments/queries";
+import { paymentProblems } from "@/lib/payments/health";
 
 /**
  * Everything the fleet page shows, in one call.
@@ -208,6 +209,8 @@ export interface AdminOverview {
   /** Traffic fines waiting for the office — the bell's fourth source. */
   fineAttention: { review: number; proof: number; overdue: number };
   paymentReview: number;
+  /** Why payments or emails may not be getting through; empty when all is well. */
+  paymentProblems: string[];
   /** Rentals with money owed, a missing deposit or weeks to decide. */
   openBalances: number;
 }
@@ -398,6 +401,7 @@ export async function GET(request: Request) {
 
   const fineAttention = await fineAttentionCounts(prisma, organisation.id, new Date());
   const paymentReview = await paymentReviewCount(prisma, organisation.id);
+  const { problems } = await paymentProblems(prisma, organisation.id, new Date());
   const owing = (await openBalances(prisma, organisation.id, new Date())).length;
 
   const payload: AdminOverview = {
@@ -533,6 +537,7 @@ export async function GET(request: Request) {
     latestContractAt: latest?.signedAt.toISOString() ?? null,
     fineAttention,
     paymentReview,
+    paymentProblems: problems,
     openBalances: owing,
   };
 

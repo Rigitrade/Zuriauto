@@ -23,7 +23,7 @@ export async function resetDatabase(): Promise<void> {
       -- than as an audit table: it names an organisation without a relation
       -- to one, so nothing cascades into it.
       "CustomerLookup", "AssetAccess", "CarHistoryLookup",
-      "AvailabilityAlert", "PaymentMailIssue", "OfficeNotice", "Organisation"
+      "AvailabilityAlert", "PaymentRun", "PaymentMailIssue", "OfficeNotice", "Organisation"
     RESTART IDENTITY CASCADE
   `);
 }
