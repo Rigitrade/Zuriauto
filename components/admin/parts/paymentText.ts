@@ -1,3 +1,4 @@
+import type { AdminLanguage } from "@/lib/admin/labels";
 import type { Labels } from "@/components/admin/types";
 import { zurichDay } from "@/components/admin/format";
 import type { PaymentRow } from "@/lib/payments/queries";
@@ -11,8 +12,15 @@ export function weekSpan(dueDate: string): string {
   return `${two(d)}.${two(m)}.–${two(end.getUTCDate())}.${two(end.getUTCMonth() + 1)}.`;
 }
 
-/** "2026-12" as "12.2026". */
-export const monthName = (month: string) => month.split("-").reverse().join(".");
+/** "2026-12" as "Dezember 2026". */
+export function monthName(month: string, language: AdminLanguage): string {
+  const [year, number] = month.split("-").map(Number);
+  return new Date(Date.UTC(year, number - 1, 1)).toLocaleDateString(language === "de" ? "de-CH" : "en-GB", {
+    month: "long",
+    year: "numeric",
+    timeZone: "UTC",
+  });
+}
 
 /** A payment from before the system, kept to look up and nothing else. */
 export const isHistory = (row: Pick<PaymentRow, "status" | "reviewReason">) =>

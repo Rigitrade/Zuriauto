@@ -131,8 +131,8 @@ could not be read, no run was made for 18 hours, an email broke while it was
 stored, or the site cannot log in to send email. When only the mailbox fails,
 the office also gets one email a day about it.
 
-**Jetzt prüfen** on the payments page runs the job at once. **Monatskontrolle**
-there gives the number and total of TWINT payments per month: compare it with
+**Jetzt prüfen** on the payments page runs the job at once. **TWINT pro Monat**
+there gives the number and total of TWINT payments per month, and each payment behind them: compare it with
 the TWINT portal once a month. It is the only check that also catches a
 payment TWINT never sent an email about.
 

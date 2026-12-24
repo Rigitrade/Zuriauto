@@ -90,6 +90,7 @@ export function PaymentsSection() {
   if (month) {
     return (
       <PaymentMonth
+        key={month}
         month={month}
         months={health?.months ?? []}
         onMonth={(next) => go({ month: next })}
