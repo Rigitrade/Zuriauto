@@ -40,7 +40,9 @@ export function PaymentDetail({
     const data: PaymentDetailData = await response.json();
     setDetail(data);
     const guessed = data.choices.find((c) => c.rentalId === data.guess?.rentalId);
-    const first = guessed ?? data.choices.find((c) => c.isCandidate) ?? data.choices[0];
+    // Only a rental the payment points to. Any other would look like a
+    // suggestion and get a stranger's money booked: the office chooses.
+    const first = guessed ?? data.choices.find((c) => c.isCandidate);
     setRentalId(first?.rentalId ?? "");
     setOptionKey(
       guessed && data.guess ? `week:${data.guess.chargeId}` : fitting(bookOptions(first, L.payments), data.amountCents)
@@ -144,6 +146,11 @@ export function PaymentDetail({
                   setOptionKey(fitting(bookOptions(next, P), detail.amountCents));
                 }}
               >
+                {!choice && (
+                  <option value="" disabled>
+                    {P.chooseRenter}
+                  </option>
+                )}
                 {detail.choices.map((c) => (
                   <option key={c.rentalId} value={c.rentalId}>
                     {c.isCandidate ? "★ " : ""}
@@ -163,7 +170,7 @@ export function PaymentDetail({
             </label>
             <label className="text-sm">
               {P.purpose}
-              <select className={field} value={option?.key ?? ""} onChange={(e) => setOptionKey(e.target.value)}>
+              <select className={field} disabled={!choice} value={option?.key ?? ""} onChange={(e) => setOptionKey(e.target.value)}>
                 {!option && (
                   <option value="" disabled>
                     {P.choosePurpose}
