@@ -33,9 +33,11 @@ export interface RawMail {
   source: Buffer;
   /** Out of the office's one-time handover (handedOver.ts): accepted without TWINT's signature. */
   handedOver?: true;
+  /** From before the cut-over: stored to look up, never booked or asked about. */
+  history?: true;
 }
 
-export type IngestOutcome = "booked" | "review" | "duplicate" | "unsigned" | "unreadable" | "other-store";
+export type IngestOutcome = "booked" | "review" | "duplicate" | "unsigned" | "unreadable" | "other-store" | "history";
 
 export interface ReadOptions {
   /** Injected by tests; production checks TWINT's DKIM signature. */
@@ -120,7 +122,8 @@ export async function readMail(mail: RawMail, options: ReadOptions = {}): Promis
   }
   const n = result.notification;
 
-  if (!sameStore(n.storeName, ourStore)) {
+  // The old ones carry the store's former name; the office read every one.
+  if (!mail.history && !sameStore(n.storeName, ourStore)) {
     console.warn(`[twint] uid ${mail.uid}: paid to "${n.storeName}", not to "${ourStore}"`);
     return { ok: false, outcome: "other-store", reason: "OTHER_STORE", detail: n.storeName, about };
   }
@@ -147,6 +150,7 @@ export async function ingestMail(deps: IngestDeps, mail: RawMail): Promise<Inges
     select: { id: true },
   });
   if (seen) return "duplicate";
+  if (mail.history) return storeHistory(client, organisationId, n);
 
   const decision = decidePayment(await gatherEvidence(client, organisationId, n));
 
@@ -192,6 +196,37 @@ export async function ingestMail(deps: IngestDeps, mail: RawMail): Promise<Inges
       await tx.payment.update({ where: { id: payment.id }, data: { reviewReason: "CHARGE_ALREADY_PAID" } });
       return "review";
     });
+  } catch (error) {
+    if (isUniqueViolation(error)) return "duplicate";
+    throw error;
+  }
+}
+
+/** The weeks it could have paid are settled, so it touches no rental at all. */
+async function storeHistory(
+  client: PrismaClient,
+  organisationId: string,
+  n: TwintNotification
+): Promise<"history" | "duplicate"> {
+  try {
+    await client.payment.create({
+      data: {
+        organisationId,
+        externalId: n.externalId,
+        amountCents: n.amountCents,
+        currency: n.currency,
+        paidAt: n.paidAt,
+        storeName: n.storeName,
+        payerName: n.payerName,
+        payerEmail: n.payerEmail,
+        payerPhone: n.payerPhone,
+        message: n.message,
+        status: "IGNORED",
+        reviewReason: "BEFORE_CUTOVER",
+        events: { create: { type: "payment.history" } },
+      },
+    });
+    return "history";
   } catch (error) {
     if (isUniqueViolation(error)) return "duplicate";
     throw error;

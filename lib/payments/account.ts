@@ -28,6 +28,11 @@ export function purposeOf(
   return payment.depositCents > 0 ? "deposit" : "credit";
 }
 
+/** Every week a payment paid, the first one first. */
+export function weeksOf(payment: { chargeId: string | null; extraChargeIds: string[] }): string[] {
+  return payment.chargeId ? [payment.chargeId, ...payment.extraChargeIds] : [];
+}
+
 export interface AccountItem {
   chargeId: string;
   /** 0 = the balance the renter declared on the return form. */
@@ -100,7 +105,7 @@ const accountInclude = {
   payments: {
     where: { status: "BOOKED" },
     orderBy: { paidAt: "asc" },
-    select: { id: true, method: true, paidAt: true, amountCents: true, depositCents: true, chargeId: true, note: true },
+    select: { id: true, method: true, paidAt: true, amountCents: true, depositCents: true, chargeId: true, extraChargeIds: true, note: true },
   },
   events: { where: { type: { in: CLOSE_EVENTS } }, select: { type: true, createdAt: true } },
   contracts: {
@@ -129,7 +134,7 @@ function accountOf(r: AccountRow, now: Date): RentalAccount {
   const firstClose = [...r.events].sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime())[0];
   const pending = new Set(pendingAfterClose(r.charges, closedAt));
   const addendum = r.contracts.find((c) => c.kind === "RETURN_ADDENDUM") ?? null;
-  const paidBy = new Map(r.payments.filter((p) => p.chargeId).map((p) => [p.chargeId!, p]));
+  const paidBy = new Map(r.payments.flatMap((p) => weeksOf(p).map((id) => [id, p] as const)));
 
   const items: AccountItem[] = [...r.charges]
     .sort((a, b) => (a.weekNumber === 0 ? 1 : 0) - (b.weekNumber === 0 ? 1 : 0) || a.weekNumber - b.weekNumber)
@@ -182,8 +187,9 @@ function accountOf(r: AccountRow, now: Date): RentalAccount {
     // amount booked with a warning is still on the account.
     credits: r.payments
       .map((p) => {
-        const week = p.chargeId ? (r.charges.find((c) => c.id === p.chargeId)?.amountCents ?? 0) : 0;
-        return { p, rest: p.amountCents - week - p.depositCents };
+        const paid = weeksOf(p);
+        const weeks = r.charges.filter((c) => paid.includes(c.id)).reduce((sum, c) => sum + c.amountCents, 0);
+        return { p, rest: p.amountCents - weeks - p.depositCents };
       })
       .filter(({ rest }) => rest > 0)
       .map(({ p, rest }) => ({ paymentId: p.id, method: p.method, paidAt: p.paidAt.toISOString(), amountCents: rest, note: p.note })),

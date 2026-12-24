@@ -3,16 +3,17 @@
  */
 
 import type { PrismaClient } from "@/generated/prisma/client";
-import { purposeOf, type PaymentPurpose } from "./account";
+import { purposeOf, weeksOf, type PaymentPurpose } from "./account";
 import { paymentGuesses, type PaymentGuess } from "./guess";
 import { OPEN_CHARGE } from "./twint/decide";
 
-export type PaymentTab = "review" | "booked" | "all";
+export type PaymentTab = "review" | "booked" | "all" | "history";
 
 const STATUS_OF: Record<PaymentTab, ("BOOKED" | "NEEDS_REVIEW" | "IGNORED")[]> = {
   review: ["NEEDS_REVIEW"],
   booked: ["BOOKED"],
   all: ["NEEDS_REVIEW", "BOOKED", "IGNORED"],
+  history: ["IGNORED"],
 };
 
 export interface PaymentRow {
@@ -28,6 +29,8 @@ export interface PaymentRow {
   plate: string | null;
   renterName: string | null;
   weekNumber: number | null;
+  /** Every week a booked payment paid, the first one first. */
+  weekNumbers: number[];
   /** TWINT, or how the office recorded it: CASH, CARD, BANK. */
   method: string;
   /** The part that paid the deposit. */
@@ -49,12 +52,17 @@ export async function paymentList(
   tab: PaymentTab
 ): Promise<PaymentRow[]> {
   const payments = await client.payment.findMany({
-    where: { organisationId, status: { in: STATUS_OF[tab] } },
+    where: {
+      organisationId,
+      status: { in: STATUS_OF[tab] },
+      ...(tab === "history" ? { reviewReason: "BEFORE_CUTOVER" as const } : {}),
+    },
     orderBy: { paidAt: "desc" },
     take: 200,
     include: rowInclude,
   });
   const guesses = tab === "booked" ? new Map<string, PaymentGuess>() : await paymentGuesses(client, organisationId);
+  const numbers = await weekNumbersOf(client, payments);
   return payments.map((p) => ({
     id: p.id,
     rentalId: p.rentalId,
@@ -67,11 +75,25 @@ export async function paymentList(
     plate: p.rental?.car.plate ?? null,
     renterName: p.rental ? `${p.rental.customer.firstName} ${p.rental.customer.lastName}` : null,
     weekNumber: p.charge?.weekNumber ?? null,
+    weekNumbers: numbers(p),
     method: p.method,
     depositCents: p.depositCents,
     purpose: purposeOf(p, p.charge?.weekNumber ?? null),
     guess: guesses.get(p.id) ?? null,
   }));
+}
+
+/** The week numbers behind each payment, in one query. */
+async function weekNumbersOf(
+  client: PrismaClient,
+  payments: { chargeId: string | null; extraChargeIds: string[] }[]
+): Promise<(payment: { chargeId: string | null; extraChargeIds: string[] }) => number[]> {
+  const ids = payments.flatMap(weeksOf);
+  const charges = ids.length
+    ? await client.charge.findMany({ where: { id: { in: ids } }, select: { id: true, weekNumber: true } })
+    : [];
+  const numberOf = new Map(charges.map((c) => [c.id, c.weekNumber]));
+  return (payment) => weeksOf(payment).flatMap((id) => numberOf.get(id) ?? []);
 }
 
 /** What the Overview counts: payments to book, and TWINT emails nothing was booked from. */
@@ -203,6 +225,7 @@ export async function paymentDetail(client: PrismaClient, id: string): Promise<P
     plate: p.rental?.car.plate ?? null,
     renterName: p.rental ? `${p.rental.customer.firstName} ${p.rental.customer.lastName}` : null,
     weekNumber: p.charge?.weekNumber ?? null,
+    weekNumbers: (await weekNumbersOf(client, [p]))(p),
     method: p.method,
     depositCents: p.depositCents,
     purpose: purposeOf(p, p.charge?.weekNumber ?? null),

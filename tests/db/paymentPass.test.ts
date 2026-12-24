@@ -16,7 +16,7 @@ describe("twintPaymentPass", () => {
       verify: async (raw) => raw.toString().startsWith("From:"),
     });
 
-    expect(counts).toEqual({ booked: 1, review: 0, duplicate: 1, unsigned: 1, unreadable: 0, "other-store": 0, failed: 0 });
+    expect(counts).toEqual({ booked: 1, review: 0, duplicate: 1, unsigned: 1, unreadable: 0, "other-store": 0, history: 0, failed: 0 });
   });
 
   it("accepts a handed-over email without TWINT's signature, once, and no other", async () => {

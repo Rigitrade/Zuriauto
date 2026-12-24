@@ -24,9 +24,9 @@ export class PaymentNotWaiting extends Error {
 }
 
 /**
- * Books a waiting payment to a rental: one week (or none) and a deposit share
- * (or none). One payment pays at most the deposit and one week — the ledger
- * spec, decision 3. Neither → a credit on the rental.
+ * Books a waiting payment to a rental: its weeks (or none) and a deposit share
+ * (or none). Neither → a credit on the rental. Only the office books more than
+ * one week; the matcher never does.
  */
 export async function bookPayment(
   tx: Prisma.TransactionClient,
@@ -34,6 +34,8 @@ export async function bookPayment(
     paymentId: string;
     rentalId: string;
     chargeId: string | null;
+    /** Further weeks the same payment paid. All are taken, or none. */
+    extraChargeIds?: string[];
     depositCents: number;
     matchedBy: string;
     paidAt: Date;
@@ -69,6 +71,22 @@ export async function bookPayment(
     if (claimed.count === 0) return false;
     previousChargeStatus = charge.status;
   }
+  // From here on a refusal throws: the first week is already claimed, and only
+  // a rollback gives it back.
+  const extraChargeIds = input.extraChargeIds ?? [];
+  const previousExtraStatuses: Record<string, string> = {};
+  for (const id of extraChargeIds) {
+    const charge = await tx.charge.findUnique({ where: { id }, select: { status: true, rentalId: true } });
+    if (!charge || charge.rentalId !== input.rentalId || !(OPEN_CHARGE as readonly string[]).includes(charge.status)) {
+      throw new PaymentNotWaiting();
+    }
+    const claimed = await tx.charge.updateMany({
+      where: { id, status: charge.status },
+      data: { status: "PAID", paidAt: input.paidAt },
+    });
+    if (claimed.count === 0) throw new PaymentNotWaiting();
+    previousExtraStatuses[id] = charge.status;
+  }
 
   // Conditional, like the charge above: of two bookings of one payment that
   // both claimed a charge, the second finds the payment already BOOKED here
@@ -80,6 +98,7 @@ export async function bookPayment(
       reviewReason: null,
       rentalId: input.rentalId,
       chargeId: input.chargeId,
+      extraChargeIds,
       depositCents: input.depositCents,
       matchedBy: input.matchedBy,
     },
@@ -95,6 +114,7 @@ export async function bookPayment(
       depositCents: input.depositCents,
       matchedBy: input.matchedBy,
       previousChargeStatus,
+      ...(extraChargeIds.length > 0 ? { previousExtraStatuses } : {}),
     },
     input.actor
   );

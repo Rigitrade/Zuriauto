@@ -16,7 +16,7 @@ import type { RawMail } from "./ingest";
 export interface HandedOver {
   messageId: string;
   sha256: string;
-  /** Older payments are left out: the weeks before the cut-over are settled. */
+  /** Older payments are only kept to look up: the weeks before are settled. */
   since: Date;
 }
 
@@ -34,8 +34,8 @@ export async function unpackHandedOver(source: Buffer, expected: HandedOver = HA
   for (const attachment of outer.attachments) {
     if (attachment.contentType !== "message/rfc822") continue;
     const { date } = await simpleParser(attachment.content);
-    if (!date || date < expected.since) continue;
-    mails.push({ uid: null, source: attachment.content, handedOver: true });
+    if (!date) continue;
+    mails.push({ uid: null, source: attachment.content, handedOver: true, ...(date < expected.since ? { history: true } : {}) });
   }
   return mails;
 }

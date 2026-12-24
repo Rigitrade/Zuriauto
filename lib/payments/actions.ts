@@ -1,9 +1,9 @@
 /**
  * What the office can do to a payment.
  *
- *   book    a waiting payment to a rental — to one of its open weeks, to the
- *           deposit, to both, or to neither, as a credit (damage, anything
- *           else). One payment pays at most the deposit and one week.
+ *   book    a waiting payment to a rental — to one or several of its open
+ *           weeks, to the deposit, to both, or to neither, as a credit
+ *           (damage, anything else). Several weeks must fit into the amount.
  *   ignore  a waiting payment that is not ours to book; a reason is required
  *   undo    a booking (the charge goes back to its previous status) or an
  *           ignore; a TWINT payment waits again, a payment the office
@@ -25,6 +25,8 @@ export const paymentActionSchema = z.discriminatedUnion("action", [
     action: z.literal("book"),
     rentalId: z.string().min(1),
     chargeId: z.string().min(1).nullable(),
+    /** Further weeks of the same rental this payment paid. */
+    extraChargeIds: z.array(z.string().min(1)).max(52).default([]),
     depositCents: z.number().int().min(0).default(0),
     /** "Zahler merken": this payer's email and phone now count as the renter's. */
     rememberPayer: z.boolean().default(false),
@@ -78,21 +80,31 @@ export async function outstandingDeposit(
   return rental.depositCents - rental.payments.reduce((sum, p) => sum + p.depositCents, 0);
 }
 
-/** Puts a booked week back to the status it had before the booking. */
-async function restoreCharge(tx: Prisma.TransactionClient, paymentId: string, chargeId: string): Promise<void> {
+/** Puts the booked weeks back to the status each had before the booking. */
+async function restoreCharges(
+  tx: Prisma.TransactionClient,
+  payment: { id: string; chargeId: string | null; extraChargeIds: string[] }
+): Promise<void> {
+  if (!payment.chargeId) return;
   const booked = await tx.paymentEvent.findFirst({
-    where: { paymentId, type: "payment.booked" },
+    where: { paymentId: payment.id, type: "payment.booked" },
     orderBy: { createdAt: "desc" },
     select: { payload: true },
   });
-  const previous = (booked?.payload as { previousChargeStatus?: string } | null)?.previousChargeStatus;
-  const restore = (OPEN_CHARGE as readonly string[]).includes(previous ?? "")
-    ? (previous as (typeof OPEN_CHARGE)[number])
-    : "REQUESTED";
-  await tx.charge.updateMany({
-    where: { id: chargeId, status: "PAID" },
-    data: { status: restore, paidAt: null },
-  });
+  const payload = booked?.payload as {
+    previousChargeStatus?: string;
+    previousExtraStatuses?: Record<string, string>;
+  } | null;
+  for (const id of [payment.chargeId, ...payment.extraChargeIds]) {
+    const previous = id === payment.chargeId ? payload?.previousChargeStatus : payload?.previousExtraStatuses?.[id];
+    const restore = (OPEN_CHARGE as readonly string[]).includes(previous ?? "")
+      ? (previous as (typeof OPEN_CHARGE)[number])
+      : "REQUESTED";
+    await tx.charge.updateMany({
+      where: { id, status: "PAID" },
+      data: { status: restore, paidAt: null },
+    });
+  }
 }
 
 export async function applyPaymentAction(
@@ -109,6 +121,7 @@ export async function applyPaymentAction(
       organisationId: true,
       status: true,
       chargeId: true,
+      extraChargeIds: true,
       paidAt: true,
       amountCents: true,
       method: true,
@@ -134,11 +147,23 @@ export async function applyPaymentAction(
         if (charge && payment.amountCents < charge.amountCents + action.depositCents) return BAD_REQUEST;
       }
     }
+    if (action.extraChargeIds.length > 0) {
+      // Several weeks: each once, all of this rental, and paid in full.
+      const ids = [action.chargeId, ...action.extraChargeIds];
+      if (!action.chargeId || new Set(ids).size !== ids.length) return BAD_REQUEST;
+      const weeks = await client.charge.findMany({
+        where: { id: { in: ids as string[] }, rentalId: rental.id },
+        select: { amountCents: true },
+      });
+      const total = weeks.reduce((sum, w) => sum + w.amountCents, 0) + action.depositCents;
+      if (weeks.length !== ids.length || total > payment.amountCents) return BAD_REQUEST;
+    }
     return inTransaction(client, async (tx) => {
       const booked = await bookPayment(tx, {
         paymentId,
         rentalId: rental.id,
         chargeId: action.chargeId,
+        extraChargeIds: action.extraChargeIds,
         depositCents: action.depositCents,
         matchedBy: "office",
         paidAt: payment.paidAt,
@@ -177,8 +202,8 @@ export async function applyPaymentAction(
     // cancelled one is not reopened — the office records a new one instead.
     if (from !== "BOOKED") return CONFLICT;
     return inTransaction(client, async (tx) => {
-      await claim(tx, paymentId, "BOOKED", { status: "IGNORED", chargeId: null, depositCents: 0, matchedBy: null });
-      if (payment.chargeId) await restoreCharge(tx, paymentId, payment.chargeId);
+      await claim(tx, paymentId, "BOOKED", { status: "IGNORED", chargeId: null, extraChargeIds: [], depositCents: 0, matchedBy: null });
+      await restoreCharges(tx, payment);
       await forgetPayerFrom(tx, paymentId);
       await recordPaymentEvent(tx, paymentId, "payment.cancelled", {}, actor);
       return true;
@@ -188,8 +213,8 @@ export async function applyPaymentAction(
   return inTransaction(client, async (tx) => {
     // The payment first: an undo racing another undo, or a booking that was
     // already undone, stops here before any charge is touched.
-    await claim(tx, paymentId, from, { status: "NEEDS_REVIEW", chargeId: null, depositCents: 0, matchedBy: null });
-    if (from === "BOOKED" && payment.chargeId) await restoreCharge(tx, paymentId, payment.chargeId);
+    await claim(tx, paymentId, from, { status: "NEEDS_REVIEW", chargeId: null, extraChargeIds: [], depositCents: 0, matchedBy: null });
+    if (from === "BOOKED") await restoreCharges(tx, payment);
     await forgetPayerFrom(tx, paymentId);
     await recordPaymentEvent(tx, paymentId, from === "BOOKED" ? "payment.undone" : "payment.reopened", {}, actor);
     return true;

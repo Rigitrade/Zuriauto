@@ -23,11 +23,14 @@ const expected = {
 };
 
 describe("unpackHandedOver", () => {
-  it("gives the attached emails since the start date, marked as handed over", async () => {
+  it("gives the attached emails, those from before the start date only as history", async () => {
     const mails = await unpackHandedOver(message, expected);
-    expect(mails).toHaveLength(1);
-    expect(mails[0]).toMatchObject({ uid: null, handedOver: true });
-    expect(mails[0].source.toString()).toContain("after");
+    expect(mails).toHaveLength(2);
+    expect(mails[0]).toMatchObject({ uid: null, handedOver: true, history: true });
+    expect(mails[0].source.toString()).toContain("before");
+    expect(mails[1]).toMatchObject({ uid: null, handedOver: true });
+    expect(mails[1].history).toBeUndefined();
+    expect(mails[1].source.toString()).toContain("after");
   });
 
   it("gives nothing when a single byte differs", async () => {
