@@ -67,15 +67,16 @@ describe("a run of the payments job", () => {
 describe("the monthly totals", () => {
   it("count every TWINT payment in its Zurich month", async () => {
     const row = (externalId: string, paidAt: string, method: "TWINT" | "CASH" = "TWINT") => ({
-      organisationId: orgId, externalId, paidAt: at(paidAt), method, amountCents: 10_000, status: "IGNORED" as const,
+      organisationId: orgId, externalId, paidAt: at(paidAt), method, amountCents: 10_000,
+      status: externalId === "b" ? ("NEEDS_REVIEW" as const) : ("IGNORED" as const),
     });
     await prisma.payment.createMany({
       // 23:30 UTC on 31 May is already June in Zurich.
       data: [row("a", "2026-05-31T23:30:00Z"), row("b", "2026-06-10T10:00:00Z"), row("c", "2026-05-02T10:00:00Z"), row("d", "2026-06-11T10:00:00Z", "CASH")],
     });
     expect((await paymentHealth(prisma, orgId, at("2026-06-12T10:00:00Z"))).months).toEqual([
-      { month: "2026-06", count: 2, amountCents: 20_000 },
-      { month: "2026-05", count: 1, amountCents: 10_000 },
+      { month: "2026-06", count: 2, amountCents: 20_000, reviewCount: 1 },
+      { month: "2026-05", count: 1, amountCents: 10_000, reviewCount: 0 },
     ]);
     // The lines behind each total, and nobody else's.
     const lines = async (org: string, month: string) => (await paymentsOfMonth(prisma, org, month)).map((p) => p.paidAt);
