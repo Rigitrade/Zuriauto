@@ -6,11 +6,12 @@ import { Wallet } from "lucide-react";
 import { useAdmin } from "@/components/admin/shell/AdminContext";
 import { Panel } from "@/components/admin/parts/Panel";
 import { PaymentDetail } from "@/components/admin/parts/PaymentDetail";
+import { PaymentListItem } from "@/components/admin/parts/PaymentListItem";
+import { PaymentMonth } from "@/components/admin/parts/PaymentMonth";
 import { PaymentHealthPanel } from "@/components/admin/parts/PaymentHealthPanel";
 import { PaymentReviewBoard } from "@/components/admin/parts/PaymentReviewBoard";
 import { PaymentMailsPanel } from "@/components/admin/parts/PaymentMailsPanel";
 import { RentalAccountDialog, type AccountSubject } from "@/components/admin/parts/RentalAccountDialog";
-import { isHistory, purposeText } from "@/components/admin/parts/paymentText";
 import { formatChf } from "@/lib/rental/money";
 import { zurichDay, zurichTime } from "@/components/admin/format";
 import type { OwedRow } from "@/lib/payments/account";
@@ -36,6 +37,7 @@ export function PaymentsSection() {
   const router = useRouter();
   const tab = (TABS.includes(params.get("tab") as Tab) ? params.get("tab") : "owed") as Tab;
   const paymentId = params.get("payment");
+  const month = params.get("month");
   const [rows, setRows] = useState<PaymentRow[] | null>(null);
   const [groups, setGroups] = useState<ReviewGroup[] | null>(null);
   const [health, setHealth] = useState<PaymentHealth | null>(null);
@@ -63,8 +65,11 @@ export function PaymentsSection() {
     void load();
   }, [load]);
 
-  const go = (next: { tab?: Tab; payment?: string | null }) => {
+  const go = (next: { tab?: Tab; payment?: string | null; month?: string | null }) => {
     const query = new URLSearchParams({ tab: next.tab ?? tab });
+    // A payment opened from a month goes back to that month.
+    const inMonth = next.month === undefined ? month : next.month;
+    if (inMonth) query.set("month", inMonth);
     if (next.payment) query.set("payment", next.payment);
     router.push(`/admin/payments/?${query.toString()}`);
   };
@@ -82,6 +87,18 @@ export function PaymentsSection() {
     );
   }
 
+  if (month) {
+    return (
+      <PaymentMonth
+        month={month}
+        months={health?.months ?? []}
+        onMonth={(next) => go({ month: next })}
+        onOpen={(id) => go({ payment: id })}
+        onBack={() => go({ month: null })}
+      />
+    );
+  }
+
   const tabs: [Tab, string][] = [
     ["owed", P.tabOwed],
     ["mails", P.tabMails],
@@ -90,8 +107,6 @@ export function PaymentsSection() {
     ["all", P.tabAll],
     ["history", P.tabHistory],
   ];
-  const reason = (key: string | null) => (key ? ((P as Record<string, string>)[`reason${key}`] ?? key) : "");
-  const chip = "ml-1.5 rounded px-1.5 py-0.5 text-[0.6875rem] font-medium";
 
   return (
     <div className="space-y-4">
@@ -111,7 +126,7 @@ export function PaymentsSection() {
         <p className="mt-1 text-sm text-[var(--admin-muted)]">{P.intro}</p>
       </header>
 
-      {health && <PaymentHealthPanel health={health} onChecked={load} />}
+      {health && <PaymentHealthPanel health={health} onChecked={load} onMonth={(next) => go({ month: next })} />}
 
       {/* Above the payments: a forged notification or a layout TWINT changed
           is the one thing here that can mean money is arriving unseen. */}
@@ -252,34 +267,7 @@ export function PaymentsSection() {
             {rows && rows.length === 0 && <p className="px-4 py-6 text-sm text-[var(--admin-muted)]">{P.empty}</p>}
             <ul className="divide-y divide-[var(--admin-rule)]">
               {(rows ?? []).map((row) => (
-                <li key={row.id} className="hover:bg-[var(--admin-sunk)]">
-                  <button
-                    type="button"
-                    onClick={() => go({ payment: row.id })}
-                    className="flex w-full flex-wrap items-baseline justify-between gap-2 px-4 py-3 text-left"
-                  >
-                    <span className="min-w-0">
-                      <span className="font-medium">CHF {formatChf(row.amountCents)}</span>
-                      {row.method !== "TWINT" && (
-                        <span className={`${chip} bg-[var(--admin-sunk)] text-[var(--admin-muted)]`}>
-                          {(P as Record<string, string>)[`method${row.method}`] ?? row.method}
-                        </span>
-                      )}
-                      <span className="text-[var(--admin-muted)]"> · {zurichTime(row.paidAt)} · {row.payerName ?? "—"}</span>
-                      <span className="block truncate text-xs text-[var(--admin-faint)]">{row.message ?? "—"}</span>
-                    </span>
-                    <span className="text-sm">
-                      {row.status === "NEEDS_REVIEW" ? (
-                        <span className="text-[var(--admin-crit)]">{reason(row.reviewReason)}</span>
-                      ) : (
-                        <span className="text-[var(--admin-muted)]">
-                          {isHistory(row) ? P.historyStatus : [row.renterName, row.plate, purposeText(row, P)].filter(Boolean).join(" · ") ||
-                            ((P as Record<string, string>)[`status${row.status}`] ?? row.status)}
-                        </span>
-                      )}
-                    </span>
-                  </button>
-                </li>
+                <PaymentListItem key={row.id} row={row} onOpen={() => go({ payment: row.id })} />
               ))}
             </ul>
           </>

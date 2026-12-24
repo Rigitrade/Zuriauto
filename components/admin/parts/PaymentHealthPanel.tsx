@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useAdmin } from "@/components/admin/shell/AdminContext";
 import { problemText } from "@/components/admin/overview/attentionText";
 import { zurichTime } from "@/components/admin/format";
+import { monthName } from "./paymentText";
 import type { PaymentHealth } from "@/lib/payments/health";
 import { formatChf } from "@/lib/rental/money";
 
@@ -12,7 +13,15 @@ import { formatChf } from "@/lib/rental/money";
  * read it now, what is wrong, and the monthly totals to hold against TWINT's
  * portal. Not shown to a company whose TWINT the site does not read.
  */
-export function PaymentHealthPanel({ health, onChecked }: { health: PaymentHealth; onChecked: () => Promise<void> }) {
+export function PaymentHealthPanel({
+  health,
+  onChecked,
+  onMonth,
+}: {
+  health: PaymentHealth;
+  onChecked: () => Promise<void>;
+  onMonth: (month: string) => void;
+}) {
   const { L, write, busy } = useAdmin();
   const P = L.payments;
   const [checking, setChecking] = useState(false);
@@ -69,7 +78,11 @@ export function PaymentHealthPanel({ health, onChecked }: { health: PaymentHealt
             <tbody>
               {health.months.map((m) => (
                 <tr key={m.month}>
-                  <td className="py-1 pr-8">{m.month.split("-").reverse().join(".")}</td>
+                  <td className="py-1 pr-8">
+                    <button type="button" onClick={() => onMonth(m.month)} className="text-[var(--admin-accent)] underline underline-offset-2">
+                      {monthName(m.month)}
+                    </button>
+                  </td>
                   <td className="py-1 pr-8 text-right">{m.count}</td>
                   <td className="py-1 text-right">{formatChf(m.amountCents)}</td>
                 </tr>
