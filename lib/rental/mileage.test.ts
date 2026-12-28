@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { drivenKm, MILEAGE_MAX_KM, parseMileageKm } from "./mileage";
+import { drivenKm, lastReadingKm, MILEAGE_MAX_KM, parseMileageKm } from "./mileage";
 import { returnDetailsSchema } from "./returnSchema";
 import { contractDetailsSchema } from "./schema";
 
@@ -73,5 +73,32 @@ describe("drivenKm", () => {
   // screen or the report would be the same typo, said less clearly.
   it("is unknown when the return reading is below the handover", () => {
     expect(drivenKm(65_000, 65_500)).toBeNull();
+  });
+});
+
+describe("lastReadingKm", () => {
+  const at = (iso: string) => new Date(iso);
+  const older = { mileageKm: 100_000, signedAt: at("2026-10-01T10:00:00Z") };
+  const newer = { mileageKm: 104_000, signedAt: at("2026-11-01T10:00:00Z") };
+
+  it("takes the newest return, whatever order they come in", () => {
+    const car = { currentMileageKm: null, mileageReadAt: null };
+    expect(lastReadingKm(car, [newer, older])).toBe(104_000);
+    expect(lastReadingKm(car, [older, newer])).toBe(104_000);
+  });
+
+  it("prefers a reading recorded on the car after that return", () => {
+    const car = { currentMileageKm: 105_500, mileageReadAt: at("2026-11-20T10:00:00Z") };
+    expect(lastReadingKm(car, [newer])).toBe(105_500);
+  });
+
+  it("keeps the return over an older, higher reading", () => {
+    const car = { currentMileageKm: 140_000, mileageReadAt: at("2026-10-15T10:00:00Z") };
+    expect(lastReadingKm(car, [newer])).toBe(104_000);
+  });
+
+  it("falls back to the car, and to nothing", () => {
+    expect(lastReadingKm({ currentMileageKm: 98_000, mileageReadAt: null }, [])).toBe(98_000);
+    expect(lastReadingKm({ currentMileageKm: null, mileageReadAt: null }, [])).toBeUndefined();
   });
 });

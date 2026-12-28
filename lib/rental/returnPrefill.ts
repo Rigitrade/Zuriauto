@@ -13,7 +13,7 @@
  * the browser has to read it to fill the form.
  *
  * So the answer is as narrow as the form allows: the three fields the renter
- * step asks for and the pickup mileage. No phone, no address, no birth date,
+ * step asks for, the pickup mileage and when the rental began. No phone, no address, no birth date,
  * no ids.
  */
 
@@ -27,6 +27,8 @@ export interface ReturnPrefill {
   email: string;
   /** From the pickup contract. Null when the rental has none on file. */
   pickupMileageKm: number | null;
+  /** When the rental began, so the form can refuse a return before it. */
+  startAt: string;
   /** Whether the form asks about the Bolt app; see lib/rental/bolt.ts. */
   asksBolt: boolean;
 }
@@ -54,6 +56,7 @@ export async function findReturnPrefill(
     orderBy: { startAt: "desc" },
     select: {
       type: true,
+      startAt: true,
       createdAt: true,
       customer: { select: { firstName: true, lastName: true, email: true } },
       contracts: {
@@ -71,6 +74,7 @@ export async function findReturnPrefill(
     lastName: rental.customer.lastName,
     email: rental.customer.email,
     pickupMileageKm: rental.contracts[0]?.mileageKm ?? null,
+    startAt: rental.startAt.toISOString(),
     asksBolt: asksBolt(rental),
   };
 }

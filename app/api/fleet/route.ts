@@ -6,6 +6,7 @@ import { formCompany, companyParam } from "@/lib/company/formCompany";
 import { withCompanyParam } from "@/lib/company/companyLink";
 import { BY_OFFICE_ORDER } from "@/lib/admin/carOrder";
 import type { FleetVehicle } from "@/lib/rental/fleet";
+import { lastReadingKm } from "@/lib/rental/mileage";
 
 /**
  * The vehicles a picker may offer.
@@ -64,6 +65,18 @@ export async function GET(request: Request) {
       vin: true,
       colour: true,
       photoUpdatedAt: true,
+      currentMileageKm: true,
+      mileageReadAt: true,
+      // The last return of this car, whichever rental it closed.
+      rentals: {
+        where: { contracts: { some: { kind: "RETURN_ADDENDUM" } } },
+        select: {
+          contracts: {
+            where: { kind: "RETURN_ADDENDUM" },
+            select: { mileageKm: true, signedAt: true },
+          },
+        },
+      },
     },
   });
 
@@ -94,6 +107,11 @@ export async function GET(request: Request) {
     photoUrl: car.photoUpdatedAt
       ? withCompanyParam(`/api/cars/${encodeURIComponent(car.slug)}/photo/?v=${car.photoUpdatedAt.getTime()}`, named)
       : undefined,
+    // The return form asks for a new reading, so only a pickup is given this.
+    lastMileageKm:
+      status === "available"
+        ? lastReadingKm(car, car.rentals.flatMap((rental) => rental.contracts))
+        : undefined,
   }));
 
   // The company these forms serve (multi-company phase B): its name heads

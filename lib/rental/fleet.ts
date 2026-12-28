@@ -52,6 +52,12 @@ export interface FleetVehicle {
    */
   photoUrl?: string;
   /**
+   * The car's last known reading, which the pickup form fills in (owner,
+   * 28.12.2026). Only ever set by `/api/fleet/` for the pickup list; absent
+   * means no reading is on file and the field is typed by hand.
+   */
+  lastMileageKm?: number;
+  /**
    * Set when a vehicle has no valid plate yet or is out of service.
    * Placeholder entries never reach the picker or a contract.
    */

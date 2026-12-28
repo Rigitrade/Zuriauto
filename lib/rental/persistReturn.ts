@@ -27,6 +27,7 @@
  * See docs/superpowers/specs/2026-08-28-return-persistence-design.md.
  */
 
+import { resolveCloseTime } from "@/lib/admin/closeTime";
 import { recordOdometer } from "./odometer";
 import { randomUUID } from "node:crypto";
 import type { Prisma } from "@/generated/prisma/client";
@@ -113,6 +114,10 @@ export type PersistReturnResult =
       emailMatchesCustomer: boolean;
       /** The balance the renter declared, now a charge. Null if none. */
       settlementCents: number | null;
+      /** When the car came back, if the form gave a time other than now. */
+      returnedAt: Date | null;
+      /** True when that time was impossible, so the submit time was used. */
+      returnTimeRefused: boolean;
       /** Fines this return gave a deliverable renter: to be sent now. */
       finesReady: string[];
     }
@@ -154,6 +159,7 @@ export async function persistReturn(
     select: {
       id: true,
       status: true,
+      startAt: true,
       customer: { select: { email: true } },
       contracts: {
         orderBy: { signedAt: "asc" },
@@ -184,6 +190,14 @@ export async function persistReturn(
   const emailMatchesCustomer =
     normaliseEmail(details.email) === normaliseEmail(rental.customer.email);
 
+  // The time typed on the form, by the same rule as the office's own close
+  // (lib/admin/closeTime.ts). The form checks it too, so an impossible one is
+  // a crafted request or a clock at the edge: the return is still recorded,
+  // at the moment it was submitted, and the office is told.
+  const typed = resolveCloseTime(details.returnedAt, rental.startAt, now);
+  const returnedAt = typed.ok ? typed.at : now;
+  const backdated = returnedAt.getTime() < now.getTime();
+
   // --- Upload, then one transaction ------------------------------------
   const submissionId = randomUUID();
   const stored = await uploadAssets(store, submissionId, input.uploads);
@@ -202,6 +216,7 @@ export async function persistReturn(
       pdfKey,
       stored,
       now,
+      returnedAt,
       event: {
         submissionId,
         pickupMileageKm,
@@ -229,6 +244,8 @@ export async function persistReturn(
     mileageBelowPickup,
     emailMatchesCustomer,
     settlementCents: written.settlementCents,
+    returnedAt: backdated ? returnedAt : null,
+    returnTimeRefused: !typed.ok,
     finesReady: written.finesReady,
   };
 }
@@ -242,6 +259,8 @@ interface WriteReturnInput {
   pdfKey: string;
   stored: { kind: string; storageKey: string; contentType: string; bytes: number }[];
   now: Date;
+  /** When the car came back: `now`, or the earlier time typed on the form. */
+  returnedAt: Date;
   event: {
     submissionId: string;
     pickupMileageKm: number | null;
@@ -286,7 +305,7 @@ async function writeOnce(
   input: WriteReturnInput,
   contractNumber: string
 ): Promise<Written> {
-  const { organisationId, rentalId, details, now } = input;
+  const { organisationId, rentalId, details, now, returnedAt } = input;
 
   return prisma.$transaction(async (tx) => {
     const contract = await tx.contract.create({
@@ -383,6 +402,8 @@ async function writeOnce(
           dueDate: details.dueDate,
           dueMethod: details.dueMethod ?? null,
           depositBack: details.depositBack,
+          returnedAt: details.returnedAt ?? null,
+          notes: details.notes ?? "",
           submittedBy: {
             firstName: details.firstName,
             lastName: details.lastName,
@@ -418,9 +439,17 @@ async function writeOnce(
           : null,
       event: {
         type: RETURN_CLOSE_EVENT,
-        payload: { contractNumber, submissionId: input.event.submissionId },
+        // As on the office's back-dated close: the real moment is kept beside
+        // the time it was dated to.
+        payload: {
+          contractNumber,
+          submissionId: input.event.submissionId,
+          ...(returnedAt.getTime() < now.getTime()
+            ? { recordedAt: now.toISOString() }
+            : {}),
+        },
       },
-      now,
+      now: returnedAt,
     });
 
     return {

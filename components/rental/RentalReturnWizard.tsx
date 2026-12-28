@@ -4,9 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowLeft,
   ArrowRight,
-  CalendarDays,
   CheckCircle2,
-  Clock,
   CreditCard,
   Download,
   Loader2,
@@ -29,6 +27,9 @@ import {
   type FuelLevel,
 } from "@/lib/rental/fleet";
 import { asRentalLanguage, labelsFor, payHintFor } from "@/lib/rental/labels";
+import { resolveCloseTime } from "@/lib/admin/closeTime";
+import { toTypedDate } from "@/lib/rental/dateInput";
+import { toZurichInput } from "@/lib/admin/rentalPeriod";
 import { drivenKm, parseMileageKm } from "@/lib/rental/mileage";
 import VehiclePicker from "./VehiclePicker";
 import {
@@ -97,6 +98,7 @@ interface FormState {
   firstName: string;
   email: string;
   place: string;
+  notes: string;
 }
 
 const EMPTY_FORM: FormState = {
@@ -127,19 +129,8 @@ const EMPTY_FORM: FormState = {
   firstName: "",
   email: "",
   place: "Zurich",
+  notes: "",
 };
-
-const pad = (n: number) => String(n).padStart(2, "0");
-
-/** `DD.MM.YYYY` — the same shape the PDF prints. */
-function formatDatePart(date: Date): string {
-  return `${pad(date.getDate())}.${pad(date.getMonth() + 1)}.${date.getFullYear()}`;
-}
-
-/** `HH:MM`, 24-hour, as Switzerland writes it. */
-function formatTimePart(date: Date): string {
-  return `${pad(date.getHours())}:${pad(date.getMinutes())}`;
-}
 
 /**
  * "350", "350.50" and "1'350,50" all become francs; empty stays undefined.
@@ -273,12 +264,14 @@ export default function RentalReturnWizard({ companySlug, initialCompany }: Comp
           lastName: string;
           email: string;
           pickupMileageKm: number | null;
+          startAt: string;
           asksBolt: boolean;
         } | null | undefined;
         // Asked unless the lookup says this rental is not: a failed lookup
         // asks one question too many rather than skip one that was due.
         const asked = found?.asksBolt ?? true;
         setBoltAsked(asked);
+        setRentalStart(found ? new Date(found.startAt) : null);
         if (!asked) setForm((current) => ({ ...current, boltRemoved: "" }));
         const next: Partial<FormState> = found
           ? {
@@ -318,7 +311,25 @@ export default function RentalReturnWizard({ companySlug, initialCompany }: Comp
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [form.vehicleId, companySlug]);
 
-  // Ticks so a form left open does not show a stamp that disagrees with the
+  // When the rental began, from the same lookup; null while unknown.
+  const [rentalStart, setRentalStart] = useState<Date | null>(null);
+
+  /**
+   * The return time somebody typed, as Zurich date and time (owner,
+   * 28.12.2026). Null while nobody has, and then the boxes follow the clock
+   * and the car came back at the moment of submitting.
+   */
+  const [typedReturn, setTypedReturn] = useState<{
+    date: string;
+    time: string;
+  } | null>(null);
+  const [returnDateWrong, setReturnDateWrong] = useState(false);
+  // The boxes stay closed until the button is pressed, so nobody changes the
+  // return time by accident.
+  const [editingReturn, setEditingReturn] = useState(false);
+  const returnDateBox = useRef<HTMLLabelElement>(null);
+
+  // Ticks so a form left open does not show a time that disagrees with the
   // one the PDF records at submit. Set after mount for hydration's sake.
   const [now, setNow] = useState<Date | null>(null);
   useEffect(() => {
@@ -326,6 +337,26 @@ export default function RentalReturnWizard({ companySlug, initialCompany }: Comp
     const timer = setInterval(() => setNow(new Date()), 30_000);
     return () => clearInterval(timer);
   }, []);
+
+  const [clockDate = "", clockTime = ""] = now
+    ? toZurichInput(now.toISOString()).split("T")
+    : [];
+  const returnTime = typedReturn ?? { date: clockDate, time: clockTime };
+
+  function changeReturn(part: Partial<{ date: string; time: string }>) {
+    setTypedReturn({ ...returnTime, ...part });
+    setErrors((prev) => ({ ...prev, returnedAt: "" }));
+  }
+
+  /** Opens the boxes; pressed again, drops what was typed for the clock. */
+  function toggleReturnEdit() {
+    if (editingReturn) {
+      setTypedReturn(null);
+      setReturnDateWrong(false);
+      setErrors((prev) => ({ ...prev, returnedAt: "" }));
+    }
+    setEditingReturn(!editingReturn);
+  }
 
   // Same viewport reset as the pickup flow: the result panel is far shorter
   // than the form it replaces.
@@ -446,6 +477,29 @@ export default function RentalReturnWizard({ companySlug, initialCompany }: Comp
         found.email = L.errors.email;
       }
       if (!signature) found.signature = L.errors.signature;
+      // A half-typed date is never handed over by the box, so compare what is
+      // on screen with what would be sent rather than quietly send the latter.
+      const dateOnScreen = returnDateBox.current?.querySelector("input")?.value;
+      if (dateOnScreen !== undefined && dateOnScreen !== toTypedDate(returnTime.date)) {
+        found.returnedAt = L.errors.returnTime;
+      } else if (typedReturn) {
+        // The server's own rule, run here so the time is mended on screen. An
+        // unknown start skips that one comparison; the server still makes it.
+        const typed = resolveCloseTime(
+          `${typedReturn.date}T${typedReturn.time}`,
+          rentalStart ?? new Date(0),
+          new Date()
+        );
+        if (returnDateWrong) found.returnedAt = L.errors.returnTime;
+        else if (!typed.ok) {
+          found.returnedAt =
+            typed.code === "endInFuture"
+              ? L.errors.returnInFuture
+              : typed.code === "endBeforeStart"
+              ? L.errors.returnBeforeStart
+              : L.errors.returnTime;
+        }
+      }
     }
 
     setErrors(found);
@@ -508,6 +562,10 @@ export default function RentalReturnWizard({ companySlug, initialCompany }: Comp
       firstName: form.firstName,
       email: form.email,
       place: form.place,
+      returnedAt: typedReturn
+        ? `${typedReturn.date}T${typedReturn.time}`
+        : undefined,
+      notes: form.notes.trim() || undefined,
     });
 
     if (!parsed.success) {
@@ -1187,7 +1245,7 @@ export default function RentalReturnWizard({ companySlug, initialCompany }: Comp
               </div>
 
               <div className="space-y-2">
-                <Label className="text-slate-700">{L.signature.place}</Label>
+                <Label className="text-slate-700">{R.returnedAt}</Label>
 
                 <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
                   <div className="col-span-2 space-y-1 sm:col-span-1">
@@ -1203,24 +1261,71 @@ export default function RentalReturnWizard({ companySlug, initialCompany }: Comp
                     />
                   </div>
 
-                  {/* Read-only, as at pickup: the authoritative timestamp is
-                      taken at submit. */}
-                  <Stamp
-                    caption={L.signature.dateOnly}
-                    icon={<CalendarDays className="h-4 w-4 text-slate-400" />}
-                    value={now ? formatDatePart(now) : "—"}
-                  />
-                  <Stamp
-                    caption={L.signature.timeOnly}
-                    icon={<Clock className="h-4 w-4 text-slate-400" />}
-                    value={now ? formatTimePart(now) : "—"}
-                  />
+                  {/* Editable since 28.12.2026: the form is not always
+                      filled in the moment the car comes back. */}
+                  <label ref={returnDateBox} className="space-y-1">
+                    <span className="block text-xs text-slate-500">
+                      {L.signature.dateOnly}
+                    </span>
+                    {editingReturn ? (
+                      <TypedDateInput
+                        value={returnTime.date}
+                        onChange={(date) => changeReturn({ date })}
+                        onValidityChange={setReturnDateWrong}
+                        placeholder={R.datePlaceholder}
+                        className={`${inputClasses} h-10`}
+                      />
+                    ) : (
+                      <span className="flex h-10 items-center text-sm font-medium text-slate-900">
+                        {toTypedDate(returnTime.date)}
+                      </span>
+                    )}
+                  </label>
+                  <label className="space-y-1">
+                    <span className="block text-xs text-slate-500">
+                      {L.signature.timeOnly}
+                    </span>
+                    {editingReturn ? (
+                      <Input
+                        type="time"
+                        className="h-10"
+                        value={returnTime.time}
+                        onChange={(e) => changeReturn({ time: e.target.value })}
+                      />
+                    ) : (
+                      <span className="flex h-10 items-center text-sm font-medium text-slate-900">
+                        {returnTime.time}
+                      </span>
+                    )}
+                  </label>
                 </div>
 
-                <p className="text-xs text-slate-500">
-                  {L.signature.stampedNote}
-                </p>
+                {errors.returnedAt ? (
+                  <p role="alert" className="text-sm text-rose-600">
+                    {errors.returnedAt}
+                  </p>
+                ) : (
+                  <p className="text-xs text-slate-500">{R.returnedAtHint}</p>
+                )}
+
+                <button
+                  type="button"
+                  onClick={toggleReturnEdit}
+                  aria-expanded={editingReturn}
+                  className="inline-flex h-10 items-center rounded-lg border border-slate-300 px-4 text-sm font-medium text-slate-700 transition-colors hover:bg-slate-100"
+                >
+                  {editingReturn ? R.useCurrentTime : R.changeReturnDate}
+                </button>
               </div>
+
+              <Field label={`${R.notes} ${R.optional}`}>
+                <Textarea
+                  value={form.notes}
+                  onChange={(e) => set("notes", e.target.value)}
+                  maxLength={2000}
+                  rows={3}
+                />
+              </Field>
             </div>
           )}
 
@@ -1318,30 +1423,6 @@ function ChoiceField<T extends string>({
           {error}
         </p>
       )}
-    </div>
-  );
-}
-
-/** A read-only value cell, for figures the form records rather than collects. */
-function Stamp({
-  caption,
-  icon,
-  value,
-}: {
-  caption: string;
-  icon: React.ReactNode;
-  value: string;
-}) {
-  return (
-    <div className="space-y-1">
-      <span className="block text-xs text-slate-500">{caption}</span>
-      <div
-        className="flex h-10 items-center justify-center gap-2 rounded-md border border-input bg-slate-50 px-3"
-        aria-label={caption}
-      >
-        {icon}
-        <span className="text-sm tabular-nums text-slate-700">{value}</span>
-      </div>
     </div>
   );
 }

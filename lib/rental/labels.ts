@@ -41,6 +41,8 @@ const de = {
     vin: "Fahrgestell-Nr.",
     mileage: "Kilometerstand (km)",
     mileageHint: "Ablesen am Armaturenbrett",
+    mileageFilledHint:
+      "Letzter bekannter Stand dieses Fahrzeugs. Bitte mit dem Armaturenbrett vergleichen und bei Abweichung ändern.",
     fuel: "Tankfüllung",
     fuelEmpty: "Leer",
     fuelFull: "Voll",
@@ -296,6 +298,12 @@ const de = {
     optional: "(optional)",
     renterSignature: "Unterschrift Mieter",
     ownerSignature: "Unterschrift Eigentümer",
+    returnedAt: "Ort, Datum und Uhrzeit der Rückgabe",
+    returnedAtHint:
+      "Ist das Fahrzeug früher zurückgekommen, ändern Sie Datum und Uhrzeit.",
+    changeReturnDate: "Rückgabedatum ändern",
+    useCurrentTime: "Aktuelle Zeit verwenden",
+    notes: "Bemerkungen",
     emailHint: "An diese Adresse senden wir Ihre Bestätigung.",
     submit: "Rückgabe abschliessen",
 
@@ -335,6 +343,8 @@ const de = {
       dueDate: "Wird bezahlt am",
       dueMethod: "Zahlungsmethode",
       deposit: "Depot zurückzuzahlen",
+      returnedAt: "Fahrzeug zurückgegeben am",
+      notes: "Bemerkungen",
       signatureSection: "Unterschriften",
       renterSignature: "Unterschrift Mieter",
       ownerSignature: "Unterschrift Eigentümer",
@@ -422,6 +432,9 @@ const de = {
     mileageBelowPickup:
       "Der Kilometerstand bei Rückgabe kann nicht kleiner sein als bei der Übernahme. Bitte prüfen Sie beide Werte.",
     dateNotFuture: "Das Datum kann nicht in der Zukunft liegen.",
+    returnTime: "Bitte geben Sie Datum und Uhrzeit der Rückgabe ein.",
+    returnInFuture: "Die Rückgabe kann nicht in der Zukunft liegen.",
+    returnBeforeStart: "Die Rückgabe kann nicht vor der Übernahme liegen.",
     dateNotPast: "Das Datum kann nicht in der Vergangenheit liegen.",
     imageRead: "Das Bild konnte nicht gelesen werden. Bitte erneut aufnehmen.",
     fileRead:
@@ -535,6 +548,8 @@ const en: typeof de = {
     vin: "Chassis no.",
     mileage: "Mileage (km)",
     mileageHint: "Read from the dashboard",
+    mileageFilledHint:
+      "Last known reading of this car. Please compare it with the dashboard and change it if it differs.",
     fuel: "Fuel level",
     fuelEmpty: "Empty",
     fuelFull: "Full",
@@ -767,6 +782,12 @@ const en: typeof de = {
     optional: "(optional)",
     renterSignature: "Renter's signature",
     ownerSignature: "Owner's signature",
+    returnedAt: "Place, date and time of return",
+    returnedAtHint:
+      "If the car came back earlier, change the date and time.",
+    changeReturnDate: "Change return date",
+    useCurrentTime: "Use the current time",
+    notes: "Notes",
     emailHint: "We will send your confirmation to this address.",
     submit: "Complete return",
 
@@ -806,6 +827,8 @@ const en: typeof de = {
       dueDate: "Will be paid on",
       dueMethod: "Payment method",
       deposit: "Deposit to be paid back",
+      returnedAt: "Vehicle returned on",
+      notes: "Notes",
       signatureSection: "Signatures",
       renterSignature: "Renter's signature",
       ownerSignature: "Owner's signature",
@@ -889,6 +912,9 @@ const en: typeof de = {
     mileageBelowPickup:
       "The mileage at return cannot be lower than at handover. Please check both readings.",
     dateNotFuture: "The date cannot be in the future.",
+    returnTime: "Please enter the date and time of the return.",
+    returnInFuture: "The return cannot be in the future.",
+    returnBeforeStart: "The return cannot be before the pickup.",
     dateNotPast: "The date cannot be in the past.",
     imageRead: "The image could not be read. Please take it again.",
     fileRead:

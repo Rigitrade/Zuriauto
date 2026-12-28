@@ -673,3 +673,63 @@ describe("a submitted return and the money still owed", () => {
     expect(settlement.status).toBe("REQUESTED");
   });
 });
+
+describe("the return time and the notes (owner, 28.12.2026)", () => {
+  const PICKUP_AT = new Date("2026-08-17T08:00:00.000Z");
+  const SUBMITTED = new Date("2026-08-24T09:00:00.000Z");
+
+  async function returned(overrides: Partial<ReturnDetails>) {
+    const { organisationId, store } = await ready();
+    const pickup = await rentalOut(organisationId, store, PICKUP_AT);
+    const result = await submitReturn(organisationId, store, overrides, undefined, SUBMITTED);
+    if (!result.recorded) throw new Error("expected a recorded return");
+    const events = await prisma.rentalEvent.findMany({ where: { rentalId: pickup.rentalId } });
+    return {
+      result,
+      close: events.find((event) => event.type === "rental.closed.return")!,
+      recorded: events.find((event) => event.type === "return.recorded")!,
+      contract: await prisma.contract.findUniqueOrThrow({ where: { id: result.contractId } }),
+    };
+  }
+
+  it("ends the rental at the time typed, and keeps when it was submitted", async () => {
+    // 19:45 in Zurich is 17:45 UTC in August.
+    const { result, close, contract } = await returned({ returnedAt: "2026-08-23T19:45" });
+    expect(result.returnedAt?.toISOString()).toBe("2026-08-23T17:45:00.000Z");
+    expect(result.returnTimeRefused).toBe(false);
+    expect(close.createdAt.toISOString()).toBe("2026-08-23T17:45:00.000Z");
+    expect(close.payload).toMatchObject({ recordedAt: SUBMITTED.toISOString() });
+    // The signature is as old as the signature.
+    expect(contract.signedAt).toEqual(SUBMITTED);
+  });
+
+  it("ends it at the submit when nobody changed the time", async () => {
+    const { result, close } = await returned({});
+    expect(result.returnedAt).toBeNull();
+    expect(result.returnTimeRefused).toBe(false);
+    expect(close.createdAt).toEqual(SUBMITTED);
+    expect(close.payload).not.toHaveProperty("recordedAt");
+  });
+
+  it.each(["2026-08-16T10:00", "2026-08-25T10:00"])(
+    "still records a return with the impossible time %s, at the submit, and says so",
+    async (returnedAt) => {
+      const { result, close } = await returned({ returnedAt });
+      expect(result.returnTimeRefused).toBe(true);
+      expect(result.returnedAt).toBeNull();
+      expect(close.createdAt).toEqual(SUBMITTED);
+    }
+  );
+
+  it("keeps the notes", async () => {
+    const { recorded } = await returned({ notes: "Ladekabel liegt im Kofferraum" });
+    expect(recorded.payload).toMatchObject({ notes: "Ladekabel liegt im Kofferraum" });
+  });
+
+  it("offers the next pickup the reading of this return", async () => {
+    await returned({ mileageKm: 121_450 });
+    const body = await (await fleetGet(new Request("https://zuriauto.ch/api/fleet/"))).json();
+    const car = body.vehicles.find((v: { id: string }) => v.id === VEHICLE);
+    expect(car.lastMileageKm).toBe(121_450);
+  });
+});
