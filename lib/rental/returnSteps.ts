@@ -58,6 +58,8 @@ const SECTION_OF_FIELD: Record<string, ReturnSection> = {
   firstName: "renter",
   email: "renter",
   place: "renter",
+  returnedAt: "renter",
+  notes: "renter",
   signature: "renter",
 };
 

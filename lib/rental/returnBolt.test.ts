@@ -113,3 +113,31 @@ describe("the Bolt question on the return", () => {
     expect(text).not.toContain("Bolt");
   });
 });
+
+describe("the return time and the notes on the report (owner, 28.12.2026)", () => {
+  const report = async (extra: Partial<ReturnDetails>) =>
+    pdfText(
+      await buildReturnPdf({
+        details: { ...details, ...extra },
+        vehicle: findVehicle("prius-zh513925")!,
+        returnNumber: "ZR-20261018-513925-A1B2",
+        issuedAt: new Date("2026-10-18T10:00:00Z"),
+        language: "de",
+        signaturePng: PNG,
+        company: publicCompany(ZURIAUTO_IDENTITY),
+      })
+    );
+
+  it("prints both when given", async () => {
+    const text = await report({ returnedAt: "2026-10-17T19:45", notes: "Erste Zeile\nZweite Zeile" });
+    expect(text).toContain("17.10.2026 19:45");
+    expect(text).toContain("Erste Zeile");
+    expect(text).toContain("Zweite Zeile");
+  });
+
+  it("prints neither when not", async () => {
+    const text = await report({});
+    expect(text).not.toContain("zurückgegeben am");
+    expect(text).not.toContain("Bemerkungen");
+  });
+});

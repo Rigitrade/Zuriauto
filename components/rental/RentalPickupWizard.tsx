@@ -345,6 +345,25 @@ export default function RentalPickupWizard({ companySlug, initialCompany }: Comp
   );
 
   /**
+   * The reading the form filled in itself, from the car's last return (owner,
+   * 28.12.2026). Choosing another car replaces it; a figure somebody typed is
+   * left alone.
+   */
+  const filledMileage = useRef("");
+  const lastMileageKm = vehicle?.lastMileageKm;
+  useEffect(() => {
+    const next = lastMileageKm === undefined ? "" : String(lastMileageKm);
+    const previous = filledMileage.current;
+    filledMileage.current = next;
+    setForm((current) =>
+      current.mileageKm === "" || current.mileageKm === previous
+        ? { ...current, mileageKm: next }
+        : current
+    );
+    if (next) setErrors((current) => ({ ...current, mileageKm: "" }));
+  }, [form.vehicleId, lastMileageKm]);
+
+  /**
    * Whether the fleet endpoint has answered.
    *
    * Needed to tell two states apart that used to look identical: "the request
@@ -1192,7 +1211,12 @@ export default function RentalPickupWizard({ companySlug, initialCompany }: Comp
 
               <Field
                 label={L.vehicle.mileage}
-                hint={L.vehicle.mileageHint}
+                hint={
+                  lastMileageKm !== undefined &&
+                  form.mileageKm === String(lastMileageKm)
+                    ? L.vehicle.mileageFilledHint
+                    : L.vehicle.mileageHint
+                }
                 error={errors.mileageKm}
                 required
               >

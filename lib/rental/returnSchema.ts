@@ -108,6 +108,19 @@ export const returnDetailsSchema = z
     firstName: required("required").max(100),
     email: z.email("email").max(200),
     place: z.string().trim().max(100).default(""),
+    /**
+     * When the car came back, as a Zurich wall clock (`YYYY-MM-DDTHH:mm`),
+     * when somebody changed it from the moment of submitting (owner,
+     * 28.12.2026). Only the shape is checked here: whether the time is
+     * possible depends on the rental, and `persistReturn` decides that
+     * without losing the return over it.
+     */
+    returnedAt: z
+      .string()
+      .regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/, "returnTime")
+      .optional(),
+    /** Free text at the end of the form (owner, 28.12.2026). */
+    notes: z.string().trim().max(2000).optional(),
   })
   .superRefine((value, context) => {
     /**

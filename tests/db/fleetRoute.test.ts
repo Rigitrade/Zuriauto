@@ -109,3 +109,30 @@ describe("GET /api/fleet", () => {
     }
   });
 });
+
+describe("the last reading on the pickup list (owner, 28.12.2026)", () => {
+  it("is the car's own reading when it was never returned, and absent when unknown", async () => {
+    const org = await seedOrg();
+    await prisma.car.updateMany({
+      where: { organisationId: org.id, slug: "prius-zh513925" },
+      data: { currentMileageKm: 98_000, mileageReadAt: new Date("2026-12-01T08:00:00Z") },
+    });
+    const body = await (await GET(request("https://zuriauto.ch/api/fleet/"))).json();
+    const reading = (slug: string) =>
+      body.vehicles.find((v: { id: string }) => v.id === slug).lastMileageKm;
+    expect(reading("prius-zh513925")).toBe(98_000);
+    expect(reading("prius-zh401859")).toBeUndefined();
+  });
+
+  it("is not given out on the return list", async () => {
+    const org = await seedOrg();
+    await prisma.car.updateMany({
+      where: { organisationId: org.id, slug: "prius-zh513925" },
+      data: { status: "rented", currentMileageKm: 98_000 },
+    });
+    const body = await (
+      await GET(request("https://zuriauto.ch/api/fleet/?scope=return"))
+    ).json();
+    expect(body.vehicles[0]).not.toHaveProperty("lastMileageKm");
+  });
+});

@@ -87,6 +87,12 @@ export async function buildReturnPdf(input: ReturnPdfInput): Promise<Uint8Array>
   w.gap(6);
   w.field(R.pdf.returnNumber, returnNumber);
   w.field(P.issued, formatDateTime(issuedAt));
+  // Only when it was changed on the form; otherwise the car came back when
+  // the report was issued. Already a Zurich wall clock, so printed as typed.
+  if (details.returnedAt) {
+    const [date, time] = details.returnedAt.split("T");
+    w.field(R.pdf.returnedAt, `${formatDate(date)} ${time}`);
+  }
 
   // --- Vehicle ---------------------------------------------------------
   w.sectionTitle(P.vehicleSection);
@@ -158,6 +164,12 @@ export async function buildReturnPdf(input: ReturnPdfInput): Promise<Uint8Array>
   w.field(P.firstName, details.firstName);
   w.field(P.email, details.email);
 
+  // Above the signatures, so what is signed includes them.
+  if (details.notes) {
+    w.sectionTitle(R.pdf.notes);
+    w.text(details.notes, { size: 10 });
+  }
+
   // --- Signatures ------------------------------------------------------
   // Two columns, owner then renter, as the paper protocol lays them out.
   // The owner column keeps its line and caption even unsigned, so a
@@ -177,6 +189,10 @@ export async function buildReturnPdf(input: ReturnPdfInput): Promise<Uint8Array>
     : 0;
   const inkHeight = Math.max(renterHeight, ownerHeight, 40);
 
+  // The lines added on 28.12.2026 can push the signatures to the next page, so
+  // there the heading's height is reserved too and it moves with them. Without
+  // them the report stays exactly as it was (lib/company/golden.test.ts).
+  if (details.returnedAt || details.notes) w.ensure(inkHeight + 110);
   w.sectionTitle(R.pdf.signatureSection);
   w.ensure(inkHeight + 70);
 

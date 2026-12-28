@@ -98,6 +98,8 @@ describe("POST /api/rental-return/prefill", () => {
       lastName: "Meier",
       email: "anna@example.ch",
       pickupMileageKm: 120_000,
+      // So the form can refuse a return time before the pickup (28.12.2026).
+      startAt: "2026-08-17T08:00:00.000Z",
       // A weekly rental: the form asks about the Bolt app.
       asksBolt: true,
     });

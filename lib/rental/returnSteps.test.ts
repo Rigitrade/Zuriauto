@@ -51,6 +51,8 @@ describe("return steps", () => {
     "lastName",
     "email",
     "place",
+    "returnedAt",
+    "notes",
     "signature",
   ])("sends %s back to step 2", (field) => {
     expect(returnStepOfField(field)).toBe(2);

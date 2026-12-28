@@ -20,6 +20,7 @@ import {
   returnDetailsSchema,
   returnMetaSchema,
 } from "@/lib/rental/returnSchema";
+import { ZURICH } from "@/lib/rental/terms";
 import { getAssetStore } from "@/lib/storage";
 
 /**
@@ -224,6 +225,18 @@ async function stampMail(
   }
 }
 
+/** An instant as the office reads it: `27.12.2026, 18:30`, Zurich time. */
+function zurichTime(at: Date): string {
+  return new Intl.DateTimeFormat("de-CH", {
+    timeZone: ZURICH,
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  }).format(at);
+}
+
 /** The lines that tell the office what, if anything, they still have to do. */
 function officeNotes(recorded: PersistReturnResult | null): string[] {
   if (recorded === null) {
@@ -245,6 +258,18 @@ function officeNotes(recorded: PersistReturnResult | null): string[] {
   // Nothing waits for the office any more, so this mail is the check: the
   // car is already back in the picker when it arrives.
   const notes = ["RECORDED — the rental is closed and the car is available again."];
+  // The form is public and this time decides the weeks owed, so the office is
+  // always told when it is not simply the moment of submitting.
+  if (recorded.returnedAt) {
+    notes.push(
+      `CHECK: the return time was entered by hand: ${zurichTime(recorded.returnedAt)} (submitted ${zurichTime(new Date())}). The rental ends at the entered time.`
+    );
+  }
+  if (recorded.returnTimeRefused) {
+    notes.push(
+      "CHECK: the return time on the report is not possible for this rental, so the time of submitting was used."
+    );
+  }
   if (recorded.finesReady.length > 0) {
     notes.push(
       `Traffic fines that waited for this renter's address: ${recorded.finesReady.length}. They are being emailed to the renter now.`
